@@ -241,8 +241,9 @@ html[otaat-hide-yt-related] :is(ytd-watch-next-secondary-results-renderer, ytd-w
 /*
  * End-of-video wall, fullscreen "more videos" grid (and its button), autoplay countdown, suggestion cards.
  * Never the player itself: YouTube also puts some of these names on the player as state classes (in
- * fullscreen it adds ytp-fullscreen-grid-peeking to it), and hiding it left fullscreen showing only the
- * blurred glow behind the video.
+ * fullscreen it adds ytp-fullscreen-grid-peeking to it). Before 1.1.7 that made this rule set the player to
+ * display:none; tested by adding the class by hand. The fullscreen blur users saw was not reproduced, so what
+ * was left on screen is not known.
  */
 html[otaat-hide-yt-endscreen] :is(
   .ytp-endscreen-content,
