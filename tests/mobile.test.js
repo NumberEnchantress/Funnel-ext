@@ -198,6 +198,48 @@ test('Shorts on the phone site: Next uses the carousel\'s own next button', asyn
   assert.ok(document);
 });
 
+function shortsPage(movesOnPress) {
+  let clicks = 0;
+  const page = makePage({
+    url: 'https://m.youtube.com/shorts/AAAAAAAAAAA',
+    bodyHtml: `<shorts-carousel><div class="hidden-a11y-nav ytShortsCarouselShortsA11yNav">
+      <button aria-label="Previous video"></button><button aria-label="Next video" id="nx"></button></div></shorts-carousel>`,
+    withBridge: true,
+    beforeScripts(w) {
+      w.document.getElementById('nx').addEventListener('click', () => {
+        clicks++;
+        if (clicks === movesOnPress) w.history.pushState({}, '', '/shorts/BBBBBBBBBBB');
+      });
+    },
+  });
+  return { ...page, clicks: () => clicks };
+}
+
+test('Shorts Next: a press YouTube ignores is pressed again, once the wait shows nothing moved', async () => {
+  const { window, clicks } = shortsPage(2);
+  assert.equal(window.OTAAT.adapters.youtube.nativeNext(), true);
+  assert.equal(clicks(), 1);
+  await sleep(1000);
+  assert.equal(clicks(), 1, 'not doubled while a slow press may still be working');
+  await sleep(2600);
+  assert.equal(clicks(), 2, 'pressed again after the wait, and not after it moved on');
+  assert.match(window.location.pathname, /BBBBBBBBBBB/);
+});
+
+test('Shorts Next: a press that works is not repeated', async () => {
+  const { window, clicks } = shortsPage(1);
+  window.OTAAT.adapters.youtube.nativeNext();
+  await sleep(1800);
+  assert.equal(clicks(), 1);
+});
+
+test('Shorts Next: a button that never responds is pressed 3 times, then left alone', async () => {
+  const { window, clicks } = shortsPage(0);
+  window.OTAAT.adapters.youtube.nativeNext();
+  await sleep(5000);
+  assert.equal(clicks(), 3);
+});
+
 function placementPage(keepClearBoxes) {
   const { window } = makePage({
     url: 'https://example.com/',
@@ -274,7 +316,7 @@ test('m.youtube.com watch page: the phone site\'s autoplay switch is turned off 
   assert.equal(clicks, 1);
 });
 
-function fullscreenPhonePage(settings) {
+function fullscreenPhonePage(settings, ignored = 0) {
   let closes = 0;
   const page = makePage({
     url: 'https://m.youtube.com/watch?v=NiCgcUTL9_Q',
@@ -286,7 +328,7 @@ function fullscreenPhonePage(settings) {
       const controls = w.document.querySelector('.fullscreen-controls');
       w.document.querySelector('.icon-close button').addEventListener('click', () => {
         closes++;
-        controls.classList.remove('expanded');
+        if (closes > ignored) controls.classList.remove('expanded');
       });
     },
   });
@@ -302,7 +344,35 @@ test('m.youtube.com fullscreen: the "More videos" row is closed as soon as it op
   assert.ok(!document.querySelector('.fullscreen-controls').classList.contains('expanded'));
 });
 
-test('...and left alone when the end-screen setting is off', async () => {
+test('m.youtube.com fullscreen: a Close press YouTube ignores is pressed again', async () => {
+  const { document, closes } = fullscreenPhonePage(undefined, 2);
+  await sleep(200);
+  const controls = document.querySelector('.fullscreen-controls');
+  controls.classList.add('expanded');
+  await Promise.resolve();
+  assert.equal(closes(), 1);
+  controls.classList.toggle('x'); // more class changes while the look is pending press nothing more
+  controls.classList.toggle('x');
+  await Promise.resolve();
+  assert.equal(closes(), 1);
+  await until(() => !controls.classList.contains('expanded'), 'row closed', 3000);
+  assert.equal(closes(), 3);
+  // Opened again later: closed at once, with fresh tries.
+  controls.classList.add('expanded');
+  await Promise.resolve();
+  assert.equal(closes(), 4);
+  assert.ok(!controls.classList.contains('expanded'));
+});
+
+test('m.youtube.com fullscreen: a Close button that never works is pressed 5 times, then left alone', async () => {
+  const { document, closes } = fullscreenPhonePage(undefined, 99);
+  await sleep(200);
+  document.querySelector('.fullscreen-controls').classList.add('expanded');
+  await sleep(2600);
+  assert.equal(closes(), 5);
+});
+
+test('m.youtube.com fullscreen: the row is left alone when the end-screen setting is off', async () => {
   const { document, closes } = fullscreenPhonePage({ hide: { ytEndscreen: false } });
   await sleep(200);
   document.querySelector('.fullscreen-controls').classList.add('expanded');

@@ -59,6 +59,36 @@ test('X: which pages are feeds', () => {
   assert.equal(s('https://x.com/search?q=a').kind, 'other');
 });
 
+// A post whose Bookmark button turns into "Remove bookmark" (X's own markup) after `delay` ms, or never.
+function bookmarkCell(delay) {
+  const { window } = makePage({
+    url: 'https://example.com/',
+    bodyHtml: `<div id="cell"><article><button data-testid="bookmark" aria-label="Bookmark"></button></article></div>`,
+  });
+  const d = window.document;
+  let presses = 0;
+  d.querySelector('[data-testid="bookmark"]').addEventListener('click', (e) => {
+    presses++;
+    if (delay !== null) window.setTimeout(() => e.target.setAttribute('data-testid', 'removeBookmark'), delay);
+  });
+  return { x: window.OTAAT.adapters.x, cell: d.getElementById('cell'), presses: () => presses };
+}
+
+test('X Later with bookmarks on: reported as bookmarked once X shows it', async () => {
+  const { x, cell, presses } = bookmarkCell(300);
+  const r = await x.later(cell, {}, { xBookmarkOnLater: true });
+  assert.equal(r.note, 'bookmarked on X');
+  assert.equal(presses(), 1);
+});
+
+test('X Later with bookmarks on: a press X ignores is reported, and never pressed twice (it is a toggle)', async () => {
+  const { x, cell, presses } = bookmarkCell(null);
+  const r = await x.later(cell, {}, { xBookmarkOnLater: true });
+  assert.equal(r.kind, 'warn');
+  assert.equal(r.note, 'bookmark: not confirmed by X');
+  assert.equal(presses(), 1);
+});
+
 test('YouTube: extracts video items from real grid markup', () => {
   const { window } = makePage({ url: 'https://example.com/', bodyHtml: fixture('youtube-grid.html') });
   const yt = window.OTAAT.adapters.youtube;

@@ -283,14 +283,36 @@
    * end-screen setting on, close it at once through YouTube's own Close button, so the player also leaves
    * its "expanded" state (hiding the row alone would leave the video dimmed and empty). A mutation callback
    * runs before the next frame, so the row is never painted. (From the Android app, where it was verified.)
+   *
+   * YouTube can ignore a press while its player is still busy (on the watch page's autoplay switch it
+   * ignored two in a row, see yt-main.js). So after each press look again shortly; if the row is still
+   * open, press again, up to FS_CLOSE_TRIES times per opening. While a look is pending, mutations
+   * don't press, so a burst of class changes can't use up the tries at once.
    */
+  const FS_CLOSE_TRIES = 5;
+  const FS_CLOSE_RECHECK_MS = 400;
+  const fsClose = { tries: 0, timer: 0 };
   function closeFullscreenRecommendations() {
-    if (!document.fullscreenElement || !O.settings || !O.settings.hide.ytEndscreen) return;
-    if (!document.querySelector('.fullscreen-controls.expanded')) return;
+    const open =
+      !!document.fullscreenElement && !!O.settings && !!O.settings.hide.ytEndscreen && !!document.querySelector('.fullscreen-controls.expanded');
+    if (!open) {
+      // Closed (or fullscreen left): a later opening gets an immediate press and a fresh set of tries.
+      clearTimeout(fsClose.timer);
+      fsClose.timer = 0;
+      fsClose.tries = 0;
+      return;
+    }
+    if (fsClose.timer || fsClose.tries >= FS_CLOSE_TRIES) return;
     const close = [...document.querySelectorAll('.icon-close button, button[aria-label="Close"]')].find((b) =>
       b.closest('.icon-close, .player-controls-content, #player-control-container, .html5-video-player, player-fullscreen-controls')
     );
-    if (close) close.click();
+    if (!close) return;
+    fsClose.tries++;
+    close.click();
+    fsClose.timer = setTimeout(() => {
+      fsClose.timer = 0;
+      closeFullscreenRecommendations();
+    }, FS_CLOSE_RECHECK_MS);
   }
   if (isMobile()) {
     new MutationObserver(closeFullscreenRecommendations).observe(document, {
@@ -298,6 +320,28 @@
       attributes: true,
       attributeFilter: ['class'],
     });
+  }
+
+  const NEXT_TRIES = 3;
+  const NEXT_RECHECK_MS = 1500;
+  let nextChain = 0; // a newer Next press replaces an older one's follow-up
+  function pressShortsNext() {
+    // In priority order (a comma list would return the outer wrapper first, which ignores clicks).
+    for (const sel of ['#navigation-button-down button', '#navigation-button-down [role="button"]']) {
+      const btn = document.querySelector(sel);
+      if (btn && !btn.disabled) {
+        btn.click();
+        return true;
+      }
+    }
+    // m.youtube.com: the carousel's (visually hidden) accessibility buttons — Previous, then Next.
+    const a11y = document.querySelectorAll('shorts-carousel [class*="A11yNav"] button, shorts-carousel .hidden-a11y-nav button');
+    const next = a11y.length >= 2 ? a11y[a11y.length - 1] : null;
+    if (next && !next.disabled) {
+      next.click();
+      return true;
+    }
+    return false;
   }
 
   O.adapters.youtube = {
@@ -460,23 +504,27 @@
       };
     },
 
+    /**
+     * Press the Shorts player's own Next button. YouTube can ignore a press while the Short is still
+     * setting up, so if the address hasn't changed after NEXT_RECHECK_MS, press again (NEXT_TRIES presses
+     * in all), then say so. The wait is long enough that a slow but working press is never doubled.
+     */
     nativeNext() {
-      // In priority order (a comma list would return the outer wrapper first, which ignores clicks).
-      for (const sel of ['#navigation-button-down button', '#navigation-button-down [role="button"]']) {
-        const btn = document.querySelector(sel);
-        if (btn && !btn.disabled) {
-          btn.click();
-          return true;
+      const from = location.href;
+      if (!pressShortsNext()) return false;
+      const chain = ++nextChain;
+      let presses = 1;
+      const check = () => {
+        if (chain !== nextChain || location.href !== from) return;
+        if (presses >= NEXT_TRIES || !pressShortsNext()) {
+          O.ui.toast("YouTube didn't move to the next Short; scroll to continue.", 'warn');
+          return;
         }
-      }
-      // m.youtube.com: the carousel's (visually hidden) accessibility buttons — Previous, then Next.
-      const a11y = document.querySelectorAll('shorts-carousel [class*="A11yNav"] button, shorts-carousel .hidden-a11y-nav button');
-      const next = a11y.length >= 2 ? a11y[a11y.length - 1] : null;
-      if (next && !next.disabled) {
-        next.click();
-        return true;
-      }
-      return false;
+        presses++;
+        setTimeout(check, NEXT_RECHECK_MS);
+      };
+      setTimeout(check, NEXT_RECHECK_MS);
+      return true;
     },
 
     onPage(surf, settings) {

@@ -166,6 +166,8 @@
     });
   }
 
+  const BOOKMARK_CHECKS = 15;
+  const BOOKMARK_CHECK_MS = 100;
   async function bookmark(cell) {
     const art = cell && cell.querySelector('article');
     if (!art) return 'post not found';
@@ -177,7 +179,11 @@
     if (!btn) return 'bookmark button not found';
     if (btn.getAttribute('aria-pressed') === 'true') return 'already bookmarked';
     btn.click();
-    return '';
+    // Sites can ignore a press while busy (YouTube did, see yt-main.js). A bookmark is a toggle, so never
+    // press twice (a slow first press would be undone); instead, only report it as done once X shows it.
+    const done = () => !!art.querySelector('[data-testid="removeBookmark"]') || btn.getAttribute('aria-pressed') === 'true';
+    for (let i = 0; i < BOOKMARK_CHECKS && !done(); i++) await U.sleep(BOOKMARK_CHECK_MS);
+    return done() ? '' : 'not confirmed by X';
   }
 
   O.adapters.x = {
