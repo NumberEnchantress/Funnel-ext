@@ -888,3 +888,24 @@ test('Fullscreen YouTube: hiding the "more videos" grid never hides the player i
   assert.ok(!shown(document.querySelector('#movie_player > .ytp-fullscreen-grid')), 'the grid itself is hidden');
   assert.ok(!shown(document.querySelector('.ytp-more-videos-button')), 'and the button that opens it');
 });
+
+test('YouTube watch page: a sponsored side panel does not bring back the recommendations column', () => {
+  // Seen live (headless, signed out, 25 Dec 2026): YouTube opened engagement-panel-ads in #secondary, which
+  // counted as "an open panel", so the column stayed and showed the ad.
+  const panel = (target) => `<ytd-engagement-panel-section-list-renderer target-id="${target}" visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"></ytd-engagement-panel-section-list-renderer>`;
+  const page = (inner) => {
+    const { document, window } = makePage({
+      url: 'https://example.com/',
+      bodyHtml: `<ytd-watch-flexy><div id="primary"></div><div id="secondary"><div id="panels">${inner}</div></div></ytd-watch-flexy>`,
+    });
+    withHideCss(document);
+    for (const a of ['otaat-hide-yt-related', 'otaat-hide-ads']) document.documentElement.setAttribute(a, '');
+    document.documentElement.setAttribute('otaat-site', 'youtube');
+    return (sel) => window.getComputedStyle(document.querySelector(sel)).display !== 'none';
+  };
+  let shown = page(panel('engagement-panel-ads'));
+  assert.ok(!shown('#secondary'), 'the column goes even with the sponsored panel open');
+  assert.ok(!shown('[target-id="engagement-panel-ads"]'), 'and the panel itself is hidden');
+  shown = page(panel('engagement-panel-searchable-transcript'));
+  assert.ok(shown('#secondary'), 'an open transcript still keeps the column');
+});
