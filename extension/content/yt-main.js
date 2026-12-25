@@ -110,23 +110,39 @@
   }
 
   let lastWatchLater = null;
-  const guard = { timer: null, video: '', clicks: 0 };
+  /*
+   * At most two flips per page, so a user who turns autoplay back on wins. Only a click that took counts as a
+   * flip: while YouTube is still setting up the player (its new layout loads the page twice, the first time with
+   * &themeRefresh=1) a click can do nothing, and before 1.1.10 two such clicks used up both flips and autoplay
+   * stayed on (seen live, 25 Dec 2026). Clicks that don't take are retried, a few times only.
+   */
+  const MAX_FLIPS = 2;
+  const MAX_MISSES = 6;
+  const guard = { timer: null, page: '', flips: 0, misses: 0, pending: false };
   function guardTick() {
     if (location.pathname !== '/watch') return;
     const player = document.querySelector('#movie_player');
     // Desktop's switch, or the phone site's (there only while the player controls are on screen).
     const btn = player && (player.querySelector('.ytp-autonav-toggle-button') || document.querySelector('button.ytwAutonavToggleButtonHost'));
     if (!btn || player.classList.contains('ad-showing') || player.classList.contains('unstarted-mode')) return;
-    const isOn = btn.matches('.ytwAutonavToggleButtonHost') ? btn.getAttribute('aria-pressed') === 'true' : btn.getAttribute('aria-checked') === 'true';
-    const video = new URLSearchParams(location.search).get('v') || '';
-    if (video !== guard.video) {
-      guard.video = video;
-      guard.clicks = 0;
+    const on = () => (btn.matches('.ytwAutonavToggleButtonHost') ? btn.getAttribute('aria-pressed') === 'true' : btn.getAttribute('aria-checked') === 'true');
+    const isOn = on();
+    if (location.search !== guard.page) {
+      guard.page = location.search;
+      guard.flips = 0;
+      guard.misses = 0;
+      guard.pending = false;
     }
-    if (isOn && guard.clicks < 2) {
-      (btn.closest('button') || btn).click();
-      guard.clicks++;
+    // A click whose effect wasn't visible at once is judged on the next check.
+    if (guard.pending) {
+      if (isOn) guard.misses++;
+      else guard.flips++;
+      guard.pending = false;
     }
+    if (!isOn || guard.flips >= MAX_FLIPS || guard.misses >= MAX_MISSES) return;
+    (btn.closest('button') || btn).click();
+    if (on()) guard.pending = true;
+    else guard.flips++;
   }
 
   const methods = {

@@ -261,6 +261,60 @@ test('YouTube watch page: autoplay is switched off once the video plays (not dur
   assert.equal(clicks, 2, 'gives up after two flips for the same video');
 });
 
+/** A watch page whose autoplay switch ignores its first `ignored` clicks (YouTube still setting up the player). */
+function stubbornSwitchPage(ignored) {
+  const body = `<ytd-app><div id="movie_player" class="html5-video-player playing-mode">
+    <button class="ytp-autonav-toggle"><div class="ytp-autonav-toggle-button" aria-checked="true"></div></button></div></ytd-app>`;
+  let clicks = 0;
+  const page = makePage({
+    url: 'https://www.youtube.com/watch?v=NiCgcUTL9_Q',
+    bodyHtml: body,
+    withBridge: true,
+    beforeScripts(w) {
+      const sw = w.document.querySelector('.ytp-autonav-toggle-button');
+      w.document.querySelector('.ytp-autonav-toggle').addEventListener('click', () => {
+        clicks++;
+        if (clicks > ignored) sw.setAttribute('aria-checked', sw.getAttribute('aria-checked') === 'true' ? 'false' : 'true');
+      });
+    },
+  });
+  return { ...page, sw: page.document.querySelector('.ytp-autonav-toggle-button'), clicks: () => clicks };
+}
+
+test('YouTube watch page: clicks on the autoplay switch that do nothing are retried, not counted as flips', async () => {
+  // Seen live (25 Dec 2026): the first clicks landed while YouTube was still setting up the player, did nothing,
+  // and used up both flips, so autoplay stayed on and the next video started.
+  const { sw, clicks } = stubbornSwitchPage(2);
+  await until(() => sw.getAttribute('aria-checked') === 'false', 'autoplay switched off in the end', 8000);
+  assert.equal(clicks(), 3);
+  sw.setAttribute('aria-checked', 'true'); // the user turns it back on: one flip left
+  await until(() => sw.getAttribute('aria-checked') === 'false', 'switched off a second time', 4000);
+  sw.setAttribute('aria-checked', 'true');
+  await sleep(3200);
+  assert.equal(clicks(), 4, 'and then it is left alone');
+});
+
+test('YouTube watch page: a switch that never responds is not clicked forever', async () => {
+  const { sw, clicks } = stubbornSwitchPage(Infinity);
+  await until(() => clicks() === 6, 'six tries', 14000);
+  await sleep(3200);
+  assert.equal(clicks(), 6, 'then it stops');
+  assert.equal(sw.getAttribute('aria-checked'), 'true');
+});
+
+test('YouTube watch page: a new address (YouTube reloading the page) gives the guard fresh flips', async () => {
+  const { window, sw, clicks } = stubbornSwitchPage(0);
+  await until(() => sw.getAttribute('aria-checked') === 'false', 'off', 4000);
+  sw.setAttribute('aria-checked', 'true');
+  await until(() => clicks() === 2, 'second flip', 4000);
+  sw.setAttribute('aria-checked', 'true');
+  await sleep(2000);
+  assert.equal(clicks(), 2, 'both flips used on this address');
+  window.history.replaceState({}, '', '/watch?v=NiCgcUTL9_Q&themeRefresh=1');
+  await until(() => sw.getAttribute('aria-checked') === 'false', 'switched off again on the new address', 4000);
+  assert.equal(clicks(), 3);
+});
+
 test('X home (classic markup): spotlight mode skips ads and non-post cells', async () => {
   const { window, document, browser } = makePage({ url: 'https://x.com/home', bodyHtml: fixture('x-classic-home.html') });
   await until(() => current(document).length === 1, 'a current post');
