@@ -3,13 +3,18 @@
   'use strict';
 
   const SITE_NAMES = { youtube: 'YouTube', reddit: 'Reddit', x: 'X' };
-  const ACTIONS = ['seen', 'skipped', 'deferred', 'queued'];
+  // `undone`: Undo took back an earlier Next / Later / Queue (that entry stays in its own file; this one says so).
+  const ACTIONS = ['seen', 'skipped', 'deferred', 'queued', 'undone'];
+  const DISPOSITIONS = ['skipped', 'deferred', 'queued'];
   const ACTION_TITLES = {
     seen: 'Seen',
     skipped: 'Skipped (Next)',
     deferred: 'Deferred (Later)',
     queued: 'Queued (YouTube queue)',
+    undone: 'Undone (Undo)',
   };
+  // What the bar's buttons are called, for the note on an `undone` entry.
+  const BUTTON_NAMES = { skipped: 'Next', deferred: 'Later', queued: 'Queue' };
 
   const pad = (n, w = 2) => String(n).padStart(w, '0');
 
@@ -146,6 +151,7 @@
       thumb: ev.thumb,
       extra: ev.extra,
       note: ev.note,
+      undoes: ev.undoes, // on an `undone` entry: the id of the entry it took back
     };
     for (const k of Object.keys(r)) if (r[k] === undefined || r[k] === '' || r[k] === null) delete r[k];
     return sanitize(r);
@@ -202,7 +208,9 @@
   const api = {
     SITE_NAMES,
     ACTIONS,
+    DISPOSITIONS,
     ACTION_TITLES,
+    BUTTON_NAMES,
     localDate,
     localStamp,
     monthOf,

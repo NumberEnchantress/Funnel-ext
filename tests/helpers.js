@@ -28,9 +28,12 @@ function fakeBrowser({ settings, sorted = [], logDelay = 0 } = {}) {
   const opened = [];
   const messageListeners = [];
   const storageListeners = [];
-  const counts = { seen: 0, skipped: 0, deferred: 0, queued: 0 };
+  const counts = { seen: 0, skipped: 0, deferred: 0, queued: 0, undone: 0 };
+  const undos = []; // undo requests received: { id, surface, pageUrl }
+  let nextId = 1;
   const api = {
     logged,
+    undos,
     opened,
     confirmed: [],
     sortedSet,
@@ -53,13 +56,28 @@ function fakeBrowser({ settings, sorted = [], logDelay = 0 } = {}) {
       async sendMessage(msg) {
         if (logDelay && msg.type === 'log') await sleep(logDelay);
         switch (msg.type) {
-          case 'log':
+          case 'log': {
+            const ids = [];
             for (const e of msg.entries) {
+              e.id = nextId++;
+              ids.push(e.id);
               logged.push(e);
               counts[e.action]++;
               if (e.action !== 'seen') sortedSet.add(e.item.key);
             }
-            return { stored: msg.entries.length, counts: { ...counts } };
+            return { stored: msg.entries.length, ids, counts: { ...counts } };
+          }
+          case 'undo': {
+            undos.push({ id: msg.id, surface: msg.surface, pageUrl: msg.pageUrl });
+            const ev = logged.find((e) => e.id === msg.id && e.action !== 'seen' && !e.undone);
+            if (ev) {
+              ev.undone = true;
+              counts[ev.action]--;
+              counts.undone++;
+              sortedSet.delete(ev.item.key);
+            }
+            return { ok: !!ev, counts: { ...counts } };
+          }
           case 'filterSorted':
             return { sorted: msg.keys.filter((k) => sortedSet.has(k)) };
           case 'counts':

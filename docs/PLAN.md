@@ -110,7 +110,8 @@ the bridge is exactly as trustworthy as the YouTube page itself.
 
 ### 3.4 Logging
 
-Actions: `seen`, `skipped` (Next), `deferred` (Later), `queued` (Queue).
+Actions: `seen`, `skipped` (Next), `deferred` (Later), `queued` (Queue), `undone` (Undo: an entry that
+takes back an earlier Next / Later / Queue, named by its id in `undoes`; the earlier entry is never deleted).
 
 Each event: time, site, action, item key, URL, title/snippet, author, kind, surface,
 page URL, thumbnail, extras (duration, subreddit…).
@@ -158,7 +159,7 @@ page URL, thumbnail, extras (duration, subreddit…).
 ### 3.5 UI
 
 - **Control bar** (bottom centre, Shadow DOM so site CSS can't break it):
-  `Next →` `Later` `Queue` (YouTube) · progress · `Logs` `Later list` / `Watch later`.
+  `Next →` `Later` `Queue` (YouTube) `↶ Undo` (the page's presses, newest first; greyed out when none) · progress · `Logs` `Later list` / `Watch later`.
   Keyboard: `Alt+Shift+N`, `Alt+Shift+L`, `Alt+Shift+Q` (changeable in Firefox's
   *Manage Extension Shortcuts*).
 - **Toolbar popup:** today's counts, pause per site, links to logs / later / folder / settings.
@@ -218,5 +219,5 @@ page URL, thumbnail, extras (duration, subreddit…).
 
 ## 6. Roadmap after v1
 
-Undo last action · old.reddit.com · Reddit native "Save" on Later · per-day summary file ·
+old.reddit.com · Reddit native "Save" on Later · per-day summary file ·
 optional thread grouping on X.

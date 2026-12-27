@@ -1,0 +1,175 @@
+'use strict';
+/* Undo: taking back the last Next / Later / Queue on a page (content side; the log side is in background.test.js). */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { makePage, closeAll, fixture, sleep, until } = require('./helpers');
+
+test.afterEach(closeAll);
+
+const current = (doc) => doc.querySelectorAll('[otaat-current]');
+const act = (window, name) => window.OTAAT.engine.act(name);
+const keyOf = (window, el) => window.OTAAT.engine.adapter.info(el).key;
+const bar = (doc) => doc.querySelector('[data-otaat-bar]').shadowRoot;
+const toastText = (doc) => bar(doc).querySelector('.toast').textContent;
+const status = (doc) => bar(doc).querySelector('.status').textContent;
+
+function redditPage(opts = {}) {
+  return makePage({ url: 'https://www.reddit.com/r/popular/', bodyHtml: fixture('reddit-feed.html'), ...opts });
+}
+
+function youtubeHome() {
+  const body = `<ytd-app><ytd-page-manager><ytd-browse page-subtype="home">${fixture('youtube-grid.html')}</ytd-browse></ytd-page-manager></ytd-app>`;
+  return makePage({
+    url: 'https://www.youtube.com/',
+    bodyHtml: body,
+    withBridge: true,
+    beforeScripts(window) {
+      window.ytcfg = { get: (k) => (k === 'LOGGED_IN' ? true : undefined) };
+      window.document.querySelector('ytd-app').resolveCommand = () => true;
+    },
+  });
+}
+
+test('Undo after Next brings the same post back, takes back that log entry, and Next works again', async () => {
+  const { window, document, browser } = redditPage();
+  await until(() => current(document).length === 1, 'a current post');
+  const arts = [...document.querySelectorAll('shreddit-feed > article')];
+  const firstKey = keyOf(window, arts[0]);
+  assert.equal(status(document), '#1');
+
+  await act(window, 'next');
+  await until(() => arts[1].hasAttribute('otaat-current'), 'second post shown');
+  assert.equal(status(document), '#2');
+  const skipped = browser.logged.find((e) => e.action === 'skipped');
+
+  await act(window, 'undo');
+  assert.deepEqual(
+    browser.undos.map((u) => u.id),
+    [skipped.id],
+    'the background is asked to undo exactly that entry'
+  );
+  assert.equal(browser.undos[0].surface, 'popular');
+  assert.ok(arts[0].hasAttribute('otaat-current'), 'the first post is back on screen');
+  assert.equal(current(document).length, 1);
+  assert.ok(!arts[0].hasAttribute('otaat-sorted'));
+  assert.equal(status(document), '#1', 'numbering steps back too');
+  assert.equal(toastText(document), 'Undid Next.');
+  assert.match(bar(document).querySelector('.count').textContent, /^0 sorted today/);
+
+  await sleep(300); // a rescan must not move on from it
+  assert.ok(arts[0].hasAttribute('otaat-current'));
+
+  await act(window, 'next');
+  const skips = browser.logged.filter((e) => e.action === 'skipped');
+  assert.equal(skips.length, 2, 'skipped again: a new entry');
+  assert.equal(skips[1].item.key, firstKey);
+  await until(() => arts[1].hasAttribute('otaat-current'), 'second post again');
+  assert.equal(status(document), '#2');
+});
+
+test('Undo goes back one press at a time, newest first, then has nothing left', async () => {
+  const { window, document, browser } = redditPage();
+  await until(() => current(document).length === 1, 'a current post');
+  const arts = [...document.querySelectorAll('shreddit-feed > article')];
+  await act(window, 'next');
+  await until(() => arts[1].hasAttribute('otaat-current'), 'second');
+  await act(window, 'later');
+  await until(() => arts[2].hasAttribute('otaat-current'), 'third');
+  const [skip, later] = browser.logged.filter((e) => e.action !== 'seen');
+
+  await act(window, 'undo');
+  assert.ok(arts[1].hasAttribute('otaat-current'), 'the Later one comes back first');
+  assert.equal(toastText(document), 'Undid Later.');
+  await act(window, 'undo');
+  assert.ok(arts[0].hasAttribute('otaat-current'), 'then the Next one');
+  assert.deepEqual(browser.undos.map((u) => u.id), [later.id, skip.id]);
+
+  const undoBtn = bar(document).querySelector('.bar > [data-act="undo"]');
+  assert.ok(undoBtn.disabled, 'Undo is greyed out once there is nothing left');
+  await act(window, 'undo');
+  assert.equal(browser.undos.length, 2, 'nothing more is sent');
+  assert.equal(toastText(document), 'Nothing to undo on this page.');
+});
+
+test('Undo button: always in the bar (so nothing shifts), greyed out until there is something to undo', async () => {
+  const { window, document } = redditPage();
+  await until(() => current(document).length === 1, 'a current post');
+  const b = bar(document);
+  const inline = b.querySelector('.bar > [data-act="undo"]');
+  const inMenu = b.querySelector('.menu [data-act="undo"]');
+  assert.ok(inline && inMenu, 'in the bar, and in the ⋯ menu for phones');
+  assert.ok(inline.disabled && inMenu.disabled);
+  const nextLeft = [...b.querySelector('.bar').children].indexOf(b.querySelector('[data-act="next"]'));
+  await act(window, 'next');
+  await until(() => !inline.disabled, 'Undo enabled after Next');
+  assert.ok(!inMenu.disabled);
+  assert.match(inline.title, /last Next/);
+  assert.equal([...b.querySelector('.bar').children].indexOf(b.querySelector('[data-act="next"]')), nextLeft);
+});
+
+test('Undo only works on the page the press was made on', async () => {
+  const { window, document, browser } = redditPage();
+  await until(() => current(document).length === 1, 'a current post');
+  await act(window, 'next');
+  await until(() => browser.logged.some((e) => e.action === 'skipped'), 'skipped');
+  window.history.pushState({}, '', '/r/popular/?feed=2');
+  document.body.append(document.createElement('div')); // (the engine notices new pages through DOM changes)
+  await until(() => window.OTAAT.engine.state.url === window.location.href, 'the engine noticed the new page');
+  await act(window, 'undo');
+  assert.equal(browser.undos.length, 0);
+  assert.equal(toastText(document), 'Nothing to undo on this page.');
+});
+
+test('Undo of Later on YouTube says the video is still in Watch later, and no stale "saved" news follows', async () => {
+  const { window, document, browser } = youtubeHome();
+  await until(() => current(document).length === 1, 'a current video');
+  const items = [...document.querySelectorAll('ytd-rich-item-renderer')];
+  await act(window, 'later');
+  await until(() => items[1].hasAttribute('otaat-current'), 'advanced');
+  await act(window, 'undo');
+  assert.equal(browser.undos.length, 1);
+  assert.ok(items[0].hasAttribute('otaat-current'), 'the video is back');
+  assert.equal(toastText(document), 'Undid Later. It is still in Watch later on YouTube.');
+  // The Watch Later check (up to 5 s in jsdom: never confirmed) must not then report on an undone press.
+  await sleep(5600);
+  assert.equal(toastText(document), 'Undid Later. It is still in Watch later on YouTube.');
+  assert.equal(browser.confirmed.length, 0);
+});
+
+test('Undo of Queue says the video stays in the play queue', async () => {
+  const { window, document } = youtubeHome();
+  await until(() => current(document).length === 1, 'a current video');
+  const items = [...document.querySelectorAll('ytd-rich-item-renderer')];
+  await act(window, 'queue');
+  await until(() => items[1].hasAttribute('otaat-current'), 'advanced');
+  await act(window, 'undo');
+  assert.ok(items[0].hasAttribute('otaat-current'));
+  assert.equal(toastText(document), "Undid Queue. It is still in YouTube's play queue.");
+});
+
+test('Undo when the log cannot be reached changes nothing and keeps the press undoable', async () => {
+  const { window, document, browser } = redditPage();
+  await until(() => current(document).length === 1, 'a current post');
+  const arts = [...document.querySelectorAll('shreddit-feed > article')];
+  await act(window, 'next');
+  await until(() => arts[1].hasAttribute('otaat-current'), 'second');
+  const send = browser.runtime.sendMessage;
+  browser.runtime.sendMessage = async (msg) => (msg.type === 'undo' ? undefined : send(msg));
+  await act(window, 'undo');
+  assert.ok(arts[1].hasAttribute('otaat-current'), 'still on the second post');
+  assert.match(toastText(document), /nothing was undone/);
+  browser.runtime.sendMessage = send;
+  await act(window, 'undo');
+  assert.ok(arts[0].hasAttribute('otaat-current'), 'works once the log answers');
+});
+
+test('The Undo keyboard shortcut reaches the engine', async () => {
+  const { window, document, browser } = redditPage();
+  await until(() => current(document).length === 1, 'a current post');
+  const arts = [...document.querySelectorAll('shreddit-feed > article')];
+  await act(window, 'next');
+  await until(() => arts[1].hasAttribute('otaat-current'), 'second');
+  for (const fn of browser.messageListeners) fn({ type: 'command', name: 'undo' });
+  await until(() => arts[0].hasAttribute('otaat-current'), 'first post back');
+  assert.equal(browser.undos.length, 1);
+});

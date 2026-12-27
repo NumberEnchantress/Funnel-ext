@@ -5,6 +5,7 @@
   const U = O.util;
   const YT = 'https://www.youtube.com';
   const WATCH_LATER_URL = `${YT}/playlist?list=WL`;
+  const WATCH_LATER_KEPT = 'Watch later on YouTube';
 
   // ---------------------------------------------------------------- page-world bridge (see yt-main.js)
 
@@ -408,6 +409,7 @@
       return this.hasQueue && this.isVideo(info);
     },
 
+    // keptBy: where YouTube itself now holds the video; Undo takes back only the extension's own sorting.
     async later(el, info) {
       if (!this.isVideo(info)) {
         return { local: true, message: 'Saved to your Later list (only videos can go into Watch Later)' };
@@ -416,7 +418,7 @@
       if (r.ok && r.via === 'api') {
         // Phone site: YouTube's API gives a definite answer within a moment, so log what really happened.
         const c = await call('confirmWatchLater', {}, 8000);
-        if (c.ok && c.verified) return { local: false, kind: 'ok', message: 'Saved to Watch later', note: 'watch later' };
+        if (c.ok && c.verified) return { local: false, kind: 'ok', message: 'Saved to Watch later', note: 'watch later', keptBy: WATCH_LATER_KEPT };
         return {
           local: true,
           kind: 'warn',
@@ -424,6 +426,7 @@
             ? "YouTube didn't accept it for Watch later — saved to your Later list instead"
             : 'No answer from YouTube — saved to your Later list (it may also be in Watch later)',
           note: c.ok ? 'watch later refused: extension Later list' : 'watch later unconfirmed: extension Later list',
+          keptBy: c.ok ? '' : WATCH_LATER_KEPT,
         };
       }
       if (r.ok) {
@@ -434,6 +437,7 @@
           kind: 'ok',
           message: 'Saving to Watch later…',
           note: 'watch later',
+          keptBy: WATCH_LATER_KEPT,
           confirm: async () => {
             const c = await call('confirmWatchLater', {}, 5000);
             return !!(c.ok && c.verified);
@@ -461,7 +465,7 @@
     async queue(el, info) {
       if (!this.canQueue(info)) return { ok: false, message: this.hasQueue ? 'Only videos can be queued' : "YouTube's phone site has no play queue" };
       const r = await call('queue', { videoId: info.videoId });
-      if (r.ok) return { ok: true, message: 'Added to the queue' };
+      if (r.ok) return { ok: true, message: 'Added to the queue', keptBy: "YouTube's play queue" };
       return { ok: false, message: `Could not add to the queue (${r.error || 'unknown'})` };
     },
 

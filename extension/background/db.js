@@ -99,7 +99,8 @@
       const counts = {};
       for (const entry of entries) {
         const item = pickItem(entry.item);
-        if (!item.key || !F.ACTIONS.includes(entry.action)) continue;
+        // `undone` entries are only ever written by undo() below, which checks what is being undone.
+        if (!item.key || !F.ACTIONS.includes(entry.action) || entry.action === 'undone') continue;
         const ts = Number(entry.ts) || Date.now();
         if (entry.action === 'seen') {
           const prev = await req(t.objectStore('seen').get(item.key));
@@ -132,6 +133,48 @@
         kv.put(cur + n, k);
       }
       return stored;
+    });
+  }
+
+  /**
+   * Take back one Next / Later / Queue (by its event id). The original entry stays in the log; an `undone`
+   * entry is added after it, the item stops counting as sorted (unless it was sorted again since), its copy
+   * on the extension's Later list goes, and today's count for that action drops by one.
+   * Returns the `undone` event, or null if there is nothing to undo (unknown id, not an action, done twice).
+   */
+  async function undo(id, { surface = '', pageUrl = '' } = {}) {
+    return tx(['events', 'sorted', 'later', 'kv'], 'readwrite', async (t) => {
+      const ev = await req(t.objectStore('events').get(Number(id)));
+      if (!ev || !DISPOSITIONS.has(ev.action)) return null;
+      const kv = t.objectStore('kv');
+      const mark = `undone:${ev.id}`;
+      if (await req(kv.get(mark))) return null;
+      kv.put(true, mark);
+
+      const sorted = await req(t.objectStore('sorted').get(ev.key));
+      if (sorted && sorted.action === ev.action && sorted.ts === ev.ts) t.objectStore('sorted').delete(ev.key);
+      if (ev.action === 'deferred') {
+        const later = await req(t.objectStore('later').get(ev.key));
+        if (later && later.addedTs === ev.ts) t.objectStore('later').delete(ev.key);
+      }
+      const ck = `count:${F.dayOf(ev)}:${ev.action}`;
+      kv.put(Math.max(0, ((await req(kv.get(ck))) || 0) - 1), ck);
+
+      const ts = Date.now();
+      const out = {
+        ...pickItem(ev),
+        ts,
+        day: F.localDate(ts),
+        action: 'undone',
+        surface: F.cut(surface || ev.surface || '', 40),
+        pageUrl: F.cut(pageUrl || ev.pageUrl || '', 2000),
+        note: `undid ${F.BUTTON_NAMES[ev.action]} from ${F.localStamp(ev.ts)}`,
+        undoes: ev.id,
+      };
+      out.id = await req(t.objectStore('events').add(out));
+      const uk = `count:${out.day}:undone`;
+      kv.put(((await req(kv.get(uk))) || 0) + 1, uk);
+      return out;
     });
   }
 
@@ -265,6 +308,7 @@
   root.OTAAT_DB = {
     open,
     addEvents,
+    undo,
     filterSorted,
     resetSorted,
     eventsAfter,

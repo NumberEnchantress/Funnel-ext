@@ -41,7 +41,10 @@
     emptyBatches: 0,
     busy: false,
     counts: null,
+    undo: [], // this page's Next / Later / Queue presses, newest last: { id, gen, info, el, action, native, keptBy }
   };
+  const UNDO_MAX = 50;
+  const BUTTON_NAMES = { skipped: 'Next', deferred: 'Later', queued: 'Queue' };
 
   const infoCache = new WeakMap(); // el -> { sig, info }
 
@@ -756,6 +759,7 @@
   async function act(name) {
     if (name === 'logs') return O.send('openPage', { page: 'logs' });
     if (name === 'later-list') return O.send('openPage', { page: 'later' });
+    if (name === 'undo') return undo();
     if (!['next', 'later', 'queue'].includes(name)) return;
     if (!state.quantize) {
       O.ui.toast('One Thing At A Time: this page is not a feed it manages.', 'warn');
@@ -781,6 +785,7 @@
       const entry = { item: info, surface: state.surface.name, pageUrl: location.href, ts: Date.now() };
       let toast = null;
       let confirmLater = null;
+      let keptBy = '';
       if (name === 'next') {
         entry.action = 'skipped';
       } else if (name === 'later') {
@@ -790,6 +795,7 @@
         if (r.note) entry.note = r.note;
         toast = [r.message || 'Saved for later', r.kind || 'ok'];
         if (r.confirm) confirmLater = r;
+        keptBy = r.keptBy || '';
       } else {
         entry.action = 'queued';
         const r = await adapter.queue(el, info);
@@ -798,6 +804,7 @@
           return;
         }
         toast = [r.message || 'Added to the queue', 'ok'];
+        keptBy = r.keptBy || '';
       }
 
       const res = await O.send('log', { entries: [entry] });
@@ -807,11 +814,25 @@
       }
       setCounts(res.counts);
       if (toast) O.ui.toast(toast[0], toast[1]);
+      const record = {
+        id: res.ids && res.ids[0],
+        gen,
+        info,
+        el,
+        action: entry.action,
+        native,
+        keptBy, // where the site itself now holds it (Watch later, X bookmarks, the play queue): Undo leaves that alone
+      };
+      if (record.id && gen === state.gen) {
+        state.undo.push(record);
+        if (state.undo.length > UNDO_MAX) state.undo.shift();
+      }
       if (confirmLater) {
         // Logged already; now see whether the site confirms its own later queue.
         confirmLater
           .confirm()
           .then((ok) => {
+            if (record.undone) return; // taken back meanwhile: its news would only confuse
             if (ok) O.send('later.nativeConfirmed', { key: info.key });
             O.ui.toast(ok ? confirmLater.confirmedMessage : confirmLater.unconfirmedMessage, ok ? 'ok' : 'warn', 4000);
           })
@@ -833,6 +854,66 @@
     } finally {
       state.busy = false;
       // Always rescan: if the page or settings changed meanwhile, the new page still needs its item.
+      if (state.surface.mode !== 'native') scan();
+      updateBar();
+    }
+  }
+
+  /** The press Undo would take back, if it was made on this page. */
+  function undoable() {
+    const last = state.undo[state.undo.length - 1];
+    return last && last.gen === state.gen ? last : null;
+  }
+
+  /**
+   * Undo: take back the last Next / Later / Queue made on this page, newest first. The log keeps both
+   * entries (the original and an `undone` one); the item counts as unsorted again and comes back on screen.
+   * What the site itself now holds (Watch later, an X bookmark, the play queue) is left alone, and the
+   * toast says so.
+   */
+  async function undo() {
+    if (state.busy) return;
+    const last = undoable();
+    if (!last) {
+      O.ui.toast('Nothing to undo on this page.', 'warn');
+      return;
+    }
+    state.busy = true;
+    updateBar();
+    try {
+      const res = await O.send('undo', { id: last.id, surface: state.surface.name, pageUrl: location.href });
+      if (!res || res.error) {
+        O.ui.toast('Could not reach your log, so nothing was undone. Please try again.', 'err', 6000);
+        return;
+      }
+      // Done (or already undone elsewhere, e.g. in another tab): either way it is off this page's list.
+      state.undo.pop();
+      last.undone = true;
+      setCounts(res.counts);
+      const key = last.info.key;
+      state.sorted.delete(key);
+      if (last.el) last.el.removeAttribute('otaat-sorted');
+      if (state.keepKey === key) state.keepKey = null;
+      let message = `Undid ${BUTTON_NAMES[last.action]}.`;
+      if (last.keptBy) message += ` It is still in ${last.keptBy}.`;
+
+      if (last.native) {
+        // Shorts: still on the same one (only Queue without "moves on" stays put), so it is simply unsorted.
+        if (state.nativeInfo && state.nativeInfo.key === key) state.nativeSorted = false;
+      } else if (!state.currentInfo || state.currentInfo.key !== key) {
+        const back = state.list.find((x) => x.info.key === key && x.el.isConnected && eligible(x));
+        if (back) {
+          // Step back: the item that had replaced it gets its number again when it comes round.
+          if (state.currentInfo) state.shownCount = Math.max(0, state.shownCount - 1);
+          setCurrent(back, false);
+        } else {
+          message += ' The site has taken it off the page; it will come up again in this feed.';
+        }
+      }
+      const plain = message === `Undid ${BUTTON_NAMES[last.action]}.`;
+      O.ui.toast(message, plain ? 'ok' : 'warn', plain ? 2800 : 5000);
+    } finally {
+      state.busy = false;
       if (state.surface.mode !== 'native') scan();
       updateBar();
     }
@@ -871,6 +952,8 @@
       laterEnabled: ready,
       showQueue: !!adapter.hasQueue,
       queueEnabled: ready && !!adapter.canQueue && adapter.canQueue(info),
+      undoEnabled: !state.busy && !!undoable(),
+      undoTitle: undoable() ? `Undo: take back the last ${BUTTON_NAMES[undoable().action]} (Alt+Shift+U)` : 'Nothing to undo on this page yet',
       countText: sortedToday === null ? '' : `${sortedToday} sorted today`,
       laterHref: adapter.laterLink ? adapter.laterLink.href : '',
       laterLabel: adapter.laterLink ? adapter.laterLink.label : '',
@@ -999,6 +1082,7 @@
     state.emptyBatches = 0;
     state.pageSeen = new Set();
     state.keepKey = null;
+    state.undo = []; // Undo works on the page the presses were made on
     state.nativeSorted = false;
     state.feedMissing = false;
     state.setupAt = Date.now();

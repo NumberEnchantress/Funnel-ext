@@ -102,7 +102,7 @@
         max-width: none; border-radius: 18px; padding: 8px; gap: 8px;
         justify-content: stretch; flex-wrap: wrap;
       }
-      .brand, .sep, .count, .links { display: none; }
+      .brand, .sep, .count, .links, .bar > .undo { display: none; }
       .status { display: none; flex: 1 0 100%; margin: 0; text-align: center; font-size: 13px; white-space: normal; }
       .bar.notable .status { display: block; }
       .bar > button.act {
@@ -171,6 +171,9 @@
       next: h('button', { class: 'act primary', 'data-act': 'next', title: 'Next: log as skipped and show the next item (Alt+Shift+N)' }, 'Next →'),
       later: h('button', { class: 'act', 'data-act': 'later', title: 'Later: save for later and show the next item (Alt+Shift+L)' }, 'Later'),
       queue: h('button', { class: 'act queue', 'data-act': 'queue', title: "Queue: add to YouTube's play queue (Alt+Shift+Q)", hidden: true }, 'Queue'),
+      // Always there (greyed out when there is nothing to undo), so the buttons never shift under your pointer.
+      undo: h('button', { class: 'link undo', 'data-act': 'undo', disabled: true }, '↶ Undo'),
+      menuUndo: h('button', { 'data-act': 'undo', disabled: true }, '↶ Undo'),
       sep: h('span', { class: 'sep' }),
       count: h('span', { class: 'count', title: 'Items sorted today' }),
       links: h('span', { class: 'links' }),
@@ -182,8 +185,8 @@
       toast: h('div', { class: 'toast', role: 'status' }),
     };
     els.links.append(inline.logs, inline.laterLink, inline.laterList);
-    els.menu.append(els.menuHead, menuLinks.logs, menuLinks.laterLink, menuLinks.laterList);
-    els.bar.append(els.brand, els.status, els.next, els.later, els.queue, els.sep, els.count, els.links, els.more);
+    els.menu.append(els.menuHead, els.menuUndo, menuLinks.logs, menuLinks.laterLink, menuLinks.laterList);
+    els.bar.append(els.brand, els.status, els.next, els.later, els.queue, els.undo, els.sep, els.count, els.links, els.more);
     els.wrap.append(els.bar, els.menu, els.toast);
     root.append(style, els.wrap);
 
@@ -421,6 +424,10 @@
       els.later.disabled = !state.laterEnabled;
       els.queue.hidden = !state.showQueue;
       els.queue.disabled = !state.queueEnabled;
+      for (const b of [els.undo, els.menuUndo]) {
+        b.disabled = !state.undoEnabled;
+        b.title = state.undoTitle || '';
+      }
       els.count.textContent = state.countText || '';
       els.menuHead.textContent = [state.status, state.countText].filter(Boolean).join(' · ');
       // The site's own later queue (YouTube Watch later), when there is one; the extension's list always.

@@ -116,7 +116,7 @@ test('Phone bar: big Next/Later buttons plus a ⋯ menu holding the links', asyn
   const menu = bar.querySelector('.menu');
   assert.ok(bar.querySelector('.more'), 'a ⋯ button');
   const labels = [...menu.querySelectorAll('button, a')].filter((e) => !e.hidden).map((e) => e.textContent);
-  assert.deepEqual(labels, ['Logs', 'Watch later', 'Later list']);
+  assert.deepEqual(labels, ['↶ Undo', 'Logs', 'Watch later', 'Later list']);
   assert.match(bar.querySelector('style').textContent, /@media \(max-width: 640px\)/);
   assert.ok(document.defaultView.OTAAT.ui.reservedBottom() >= 16);
 });

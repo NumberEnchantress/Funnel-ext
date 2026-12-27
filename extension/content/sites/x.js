@@ -234,6 +234,7 @@
           kind: problem ? 'warn' : 'ok',
           message: problem ? `Saved to your Later list (X bookmark: ${problem})` : 'Saved to your Later list and bookmarked on X',
           note: problem ? `bookmark: ${problem}` : 'bookmarked on X',
+          keptBy: problem ? '' : 'your X bookmarks',
         };
       }
       return { local: true, message: 'Saved to your Later list' };

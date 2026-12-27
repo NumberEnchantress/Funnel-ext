@@ -15,6 +15,7 @@
   --skipped: #2563eb;
   --deferred: #7c3aed;
   --queued: #b91c1c;
+  --undone: #b45309;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -32,6 +33,7 @@
     --skipped: #60a5fa;
     --deferred: #a78bfa;
     --queued: #f87171;
+    --undone: #fbbf24;
   }
 }
 
@@ -95,6 +97,7 @@ input[type="text"], input[type="search"], input[type="number"], input[type="date
 .badge.skipped { color: var(--skipped); }
 .badge.deferred { color: var(--deferred); }
 .badge.queued { color: var(--queued); }
+.badge.undone { color: var(--undone); }
 
 /* Equal tiles that wrap into even rows (6 tiles: one row when wide, 3 + 3 or 2 + 2 + 2 when narrow). */
 .stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); }

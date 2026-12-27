@@ -220,7 +220,22 @@
       const sortedKeys = stored.filter((e) => e.action !== 'seen').map((e) => e.key);
       if (sortedKeys.length) browser.storage.local.set({ sortedPing: { keys: sortedKeys, ts: Date.now() } }).catch(() => {});
       // `stored` counts entries kept; a repeat sighting dropped by de-duplication still counts as handled.
-      return { stored: stored.length, handled: list.length, counts: await DB.countsFor(F.localDate(Date.now())) };
+      // `ids`: the stored entries' ids, in order (Undo names the entry it takes back by its id).
+      return {
+        stored: stored.length,
+        handled: list.length,
+        ids: stored.map((e) => e.id),
+        counts: await DB.countsFor(F.localDate(Date.now())),
+      };
+    },
+    async undo({ id, surface, pageUrl }) {
+      const ev = await DB.undo(id, { surface: String(surface || ''), pageUrl: String(pageUrl || '') });
+      if (ev) {
+        const s = await settings();
+        const out = status.output || (await chooseOutput(s));
+        scheduleSync(out === 'downloads' ? DELAY.downloads : DELAY.native);
+      }
+      return { ok: !!ev, counts: await DB.countsFor(F.localDate(Date.now())) };
     },
     async filterSorted({ keys }) {
       return { sorted: await DB.filterSorted(Array.isArray(keys) ? keys.slice(0, 2000) : []) };
@@ -310,7 +325,7 @@
     if (!message || typeof message.type !== 'string') return undefined;
     // Content scripts may only use the logging/sorting subset.
     const fromPage = sender && sender.url && sender.url.startsWith(browser.runtime.getURL(''));
-    const contentAllowed = ['log', 'filterSorted', 'counts', 'openPage', 'later.nativeConfirmed'];
+    const contentAllowed = ['log', 'undo', 'filterSorted', 'counts', 'openPage', 'later.nativeConfirmed'];
     if (!fromPage && !contentAllowed.includes(message.type)) return undefined;
     const h = handlers[message.type];
     if (!h) return undefined;
@@ -322,7 +337,7 @@
   // Not available on Firefox for Android (no keyboard shortcuts there).
   if (browser.commands && browser.commands.onCommand) {
     browser.commands.onCommand.addListener(async (name) => {
-      const action = { 'otaat-next': 'next', 'otaat-later': 'later', 'otaat-queue': 'queue' }[name];
+      const action = { 'otaat-next': 'next', 'otaat-later': 'later', 'otaat-queue': 'queue', 'otaat-undo': 'undo' }[name];
       if (!action) return;
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
       if (tab) browser.tabs.sendMessage(tab.id, { type: 'command', name: action }).catch(() => {});

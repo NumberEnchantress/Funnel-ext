@@ -149,7 +149,7 @@ test('logging: repeat sightings within the window are dropped; actions always co
   assert.equal(r.stored, 0, 'same item seen again within 24 h is not re-logged');
   r = await bg.send({ type: 'log', entries: [{ action: 'skipped', item: item(1) }, { action: 'skipped', item: item(1) }] }, fromPage);
   assert.equal(r.stored, 2);
-  assert.deepEqual(r.counts, { seen: 1, skipped: 2, deferred: 0, queued: 0 });
+  assert.deepEqual(r.counts, { seen: 1, skipped: 2, deferred: 0, queued: 0, undone: 0 });
   bg.stop();
 });
 
@@ -329,4 +329,80 @@ test('auto mode: Downloads until the native writer has worked, then it waits for
   assert.ok([...disk.keys()].some((k) => k.startsWith('OneThingAtATime/') && k.endsWith('/queued.md')));
   bg.stop();
   await sleep(10);
+});
+
+test('undo: takes back one action by id, keeps both entries, and can only happen once', async () => {
+  const bg = background();
+  const page = { url: 'https://www.reddit.com/r/popular/' };
+  const a = await bg.send({ type: 'log', entries: [{ action: 'deferred', item: item(60), localLater: true, surface: 'popular' }] }, page);
+  const b = await bg.send({ type: 'log', entries: [{ action: 'skipped', item: item(61), surface: 'popular' }] }, page);
+  assert.equal(a.ids.length, 1, 'the log answers with the new entry ids');
+  assert.deepEqual((await bg.send({ type: 'later.list' })).items.map((i) => i.key), ['reddit:t3_60']);
+
+  const r = await bg.send({ type: 'undo', id: a.ids[0], surface: 'popular', pageUrl: page.url }, page);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.counts, { seen: 0, skipped: 1, deferred: 0, queued: 0, undone: 1 }, "today's Later count drops");
+  const { sorted } = await bg.send({ type: 'filterSorted', keys: ['reddit:t3_60', 'reddit:t3_61'] }, page);
+  assert.deepEqual(sorted, ['reddit:t3_61'], 'the undone item is unsorted; the other is not touched');
+  assert.deepEqual((await bg.send({ type: 'later.list' })).items, [], "off the extension's Later list");
+
+  const { events } = await bg.send({ type: 'events.query', filter: {} });
+  assert.deepEqual(events.map((e) => e.action), ['undone', 'skipped', 'deferred'], 'nothing is deleted from the log');
+  const u = events[0];
+  assert.equal(u.key, 'reddit:t3_60');
+  assert.equal(u.title, 'Post 60');
+  assert.equal(u.undoes, a.ids[0]);
+  assert.match(u.note, /^undid Later from \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
+
+  const again = await bg.send({ type: 'undo', id: a.ids[0] }, page);
+  assert.equal(again.ok, false, 'a second undo of the same entry does nothing');
+  assert.equal(again.counts.undone, 1);
+  assert.equal((await bg.send({ type: 'undo', id: 99999 }, page)).ok, false, 'unknown id');
+  assert.equal((await bg.send({ type: 'undo', id: b.ids[0] - 99 }, page)).ok, false);
+  bg.stop();
+});
+
+test('undo: a "seen" entry cannot be undone, and pages cannot log "undone" themselves', async () => {
+  const bg = background();
+  const page = { url: 'https://x.com/home' };
+  const s = await bg.send({ type: 'log', entries: [{ action: 'seen', item: item(70) }] }, page);
+  assert.equal((await bg.send({ type: 'undo', id: s.ids[0] }, page)).ok, false);
+  const fake = await bg.send({ type: 'log', entries: [{ action: 'undone', item: item(70) }] }, page);
+  assert.equal(fake.stored, 0, 'an `undone` entry only comes from a real undo');
+  bg.stop();
+});
+
+test('undo: an item sorted again since stays sorted', async () => {
+  const bg = background();
+  const page = { url: 'https://www.reddit.com/' };
+  const first = await bg.send({ type: 'log', entries: [{ action: 'skipped', item: item(80), ts: Date.now() - 5000 }] }, page);
+  await bg.send({ type: 'log', entries: [{ action: 'deferred', item: item(80), localLater: true }] }, page);
+  assert.equal((await bg.send({ type: 'undo', id: first.ids[0] }, page)).ok, true);
+  const { sorted } = await bg.send({ type: 'filterSorted', keys: ['reddit:t3_80'] }, page);
+  assert.deepEqual(sorted, ['reddit:t3_80'], 'the later Later still counts');
+  assert.equal((await bg.send({ type: 'later.list' })).items.length, 1, 'and its Later copy stays');
+  bg.stop();
+});
+
+test('undo is written to undone.md and events.jsonl (with the id it undoes)', async () => {
+  const files = new Map();
+  const page = { url: 'https://www.reddit.com/' };
+  const bg = background({ settings: { fileOutput: 'native' }, nativeFiles: files });
+  const r = await bg.send({ type: 'log', entries: [{ action: 'skipped', item: item(90) }] }, page);
+  await bg.send({ type: 'undo', id: r.ids[0] }, page);
+  await until(() => [...files.keys()].some((k) => k.endsWith('/undone.md')), 'undone.md written');
+  const md = [...files.entries()].find(([k]) => k.endsWith('/undone.md'))[1];
+  assert.match(md, /^# Undone \(Undo\)/);
+  assert.match(md, /Post 90.*undid Next from/);
+  assert.match([...files.entries()].find(([k]) => k.endsWith('/skipped.md'))[1], /Post 90/, 'the Next entry stays in its file');
+  await until(() => /"action":"undone"/.test([...files.entries()].find(([k]) => k.endsWith('/events.jsonl'))[1]), 'jsonl');
+  const line = [...files.entries()].find(([k]) => k.endsWith('/events.jsonl'))[1].trim().split('\n').pop();
+  assert.equal(JSON.parse(line).undoes, r.ids[0]);
+  bg.stop();
+});
+
+test('content scripts may ask for undo', async () => {
+  const bg = background();
+  assert.ok(bg.listener({ type: 'undo', id: 1 }, { url: 'https://www.youtube.com/' }), 'allowed from a site tab');
+  bg.stop();
 });

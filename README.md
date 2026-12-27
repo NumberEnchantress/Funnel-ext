@@ -22,6 +22,7 @@ Open YouTube, X or Reddit. On a feed, you see a single item and a bar at the bot
 | **Next →** | Shows the next item | `skipped.md` |
 | **Later** | Saves the item for later, then shows the next one. On YouTube it goes into your **Watch later** playlist. On X and Reddit it goes on the extension's **Later list**. | `deferred.md` |
 | **Queue** (YouTube only) | Adds the video to YouTube's play queue (the mini-player), then shows the next one | `queued.md` |
+| **↶ Undo** | Takes back your last Next, Later or Queue on this page and shows that item again. Press it again to go further back. What YouTube or X now holds (Watch later, a bookmark, the play queue) stays there, and Undo tells you so. The first entry stays in its file; a second entry records the undo. On a phone it is in the ⋯ menu. | `undone.md` |
 | **Logs** | Opens the log viewer | |
 | **Watch later** / **Later list** | Opens your Later queue | |
 
@@ -31,7 +32,7 @@ To keep `seen.md` readable, an item you already saw within the last 24 hours isn
 can change that window in Settings → Logging; set it to 0 to log every sighting. A page that loads
 in a background tab is logged when you switch to it, not before.
 
-**Keyboard shortcuts:** `Alt+Shift+N` (Next), `Alt+Shift+L` (Later), `Alt+Shift+Q` (Queue). To change
+**Keyboard shortcuts:** `Alt+Shift+N` (Next), `Alt+Shift+L` (Later), `Alt+Shift+Q` (Queue), `Alt+Shift+U` (Undo). To change
 them, go to `about:addons` → ⚙ → *Manage Extension Shortcuts*.
 
 **Toolbar button:** shows today's counts and what the extension is doing on the current tab. From
@@ -65,7 +66,7 @@ Profile feeds are left alone, as asked. Recommended, "for you" and default feeds
 The logs are kept in two places:
 
 - **Inside Firefox**, in the **Logs** page. You can filter it by log (seen, skipped, deferred,
-  queued), by site and by text, and export it as Markdown, CSV or JSON.
+  queued, undone), by site and by text, and export it as Markdown, CSV or JSON.
 - **As files on disk**, one folder per month with a folder per day inside it:
 
   ```
@@ -76,6 +77,7 @@ The logs are kept in two places:
         skipped.md       ← Next
         deferred.md      ← Later
         queued.md        ← Queue
+        undone.md        ← Undo (which Next / Later / Queue was taken back)
         events.jsonl     ← every detail of every entry, one JSON object per line
   ```
 
