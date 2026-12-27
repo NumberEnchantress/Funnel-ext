@@ -833,6 +833,7 @@
         confirmLater
           .confirm()
           .then((ok) => {
+            if (!ok) record.keptBy = ''; // the site didn't confirm it holds the item, so Undo mustn't say it does
             if (record.undone) return; // taken back meanwhile: its news would only confuse
             if (ok) O.send('later.nativeConfirmed', { key: info.key });
             O.ui.toast(ok ? confirmLater.confirmedMessage : confirmLater.unconfirmedMessage, ok ? 'ok' : 'warn', 4000);
@@ -848,7 +849,11 @@
       if (!advance) return;
       if (native) {
         state.nativeInfo = null;
-        if (!adapter.nativeNext()) O.ui.toast('Could not find the next button; scroll to continue.', 'warn');
+        record.movedOn = true; // before the press: the player may change page (and run setup) inside it
+        if (!adapter.nativeNext()) {
+          record.movedOn = false;
+          O.ui.toast('Could not find the next button; scroll to continue.', 'warn');
+        }
       } else {
         clearCurrent();
       }
@@ -883,16 +888,24 @@
     }
     state.busy = true;
     updateBar();
+    const gen = state.gen;
     try {
       const res = await O.send('undo', { id: last.id, surface: state.surface.name, pageUrl: location.href });
       if (!res || res.error) {
         O.ui.toast('Could not reach your log, so nothing was undone. Please try again.', 'err', 6000);
         return;
       }
-      // Done (or already undone elsewhere, e.g. in another tab): either way it is off this page's list.
-      state.undo.pop();
+      // Done (or already undone elsewhere, e.g. in another tab): either way it is off the list.
+      const at = state.undo.indexOf(last);
+      if (at >= 0) state.undo.splice(at, 1);
       last.undone = true;
       setCounts(res.counts);
+      if (gen !== state.gen && !last.native) {
+        // The page changed while the log was being updated: nothing on this new page is that item's place.
+        state.sorted.delete(last.info.key);
+        O.ui.toast(`Undid ${BUTTON_NAMES[last.action]}.`, 'ok', 2800);
+        return;
+      }
       const key = last.info.key;
       state.sorted.delete(key);
       if (last.el) last.el.removeAttribute('otaat-sorted');
@@ -901,7 +914,7 @@
       if (last.keptBy) message += ` It is still in ${last.keptBy}.`;
 
       if (last.native) {
-        const here = state.nativeInfo && state.nativeInfo.key;
+        const here = (state.nativeInfo && state.nativeInfo.key) || (adapter.nativeKey && adapter.nativeKey());
         if (here === key) {
           // Still on that Short (Queue without "moves on" stays put), so it is simply unsorted.
           state.nativeSorted = false;
@@ -1051,9 +1064,6 @@
     if (state.quantize && state.surface.mode === 'native') {
       state.nativeInfo = info;
       state.nativeSorted = false;
-      // Shorts: remember which Short came right after a Next, so Undo knows whether "previous" leads back to it.
-      const top = state.undo[state.undo.length - 1];
-      if (top && top.native && !top.after && top.gen !== gen && top.info.key !== info.key) top.after = info.key;
       updateBar();
       if (O.settings.skipSorted) {
         const res = await O.send('filterSorted', { keys: [info.key] });
@@ -1107,6 +1117,10 @@
     // Undo works on the page the presses were made on; in the Shorts player, on the Shorts passed since.
     const stillNative = navigating && before && before.mode === 'native' && state.surface.mode === 'native' && before.name === state.surface.name;
     state.undo = stillNative ? state.undo.filter((r) => r.native) : [];
+    // Shorts: the first Short reached after a press that moved on is the one "previous" leads back from.
+    // Taken from the address at once, so an Undo straight after Next works before the Short's title loads.
+    const top = state.undo[state.undo.length - 1];
+    if (stillNative && top && top.movedOn && !top.after && adapter.nativeKey) top.after = adapter.nativeKey() || null;
     const enabled = state.surface.kind === 'feed' && !!(s.surfaces[SITE] && s.surfaces[SITE][state.surface.name]);
     state.quantize = enabled && !s.paused[SITE];
     applyFlags();
@@ -1223,6 +1237,18 @@
         clearCurrent();
         scheduleScan();
       }
+    });
+
+    // ...and an Undo in another tab lets the item come back here.
+    browser.storage.onChanged.addListener((changes, area) => {
+      const ping = area === 'local' && changes.unsortedPing && changes.unsortedPing.newValue;
+      if (!ping || !Array.isArray(ping.keys)) return;
+      let changed = false;
+      for (const k of ping.keys) if (state.sorted.delete(k)) changed = true;
+      if (state.nativeInfo && ping.keys.includes(state.nativeInfo.key)) state.nativeSorted = false;
+      for (const x of state.list) if (ping.keys.includes(x.info.key)) x.el.removeAttribute('otaat-sorted');
+      if (changed) scheduleScan();
+      updateBar();
     });
 
     browser.runtime.onMessage.addListener((msg) => {

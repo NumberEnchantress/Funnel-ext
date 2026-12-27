@@ -406,3 +406,22 @@ test('content scripts may ask for undo', async () => {
   assert.ok(bg.listener({ type: 'undo', id: 1 }, { url: 'https://www.youtube.com/' }), 'allowed from a site tab');
   bg.stop();
 });
+test('undo: taking back a repeat press brings back the earlier one it replaced', async () => {
+  const bg = background();
+  const page = { url: 'https://www.reddit.com/' };
+  const yesterday = Date.now() - 86400000;
+  await bg.send({ type: 'log', entries: [{ action: 'deferred', item: item(95), localLater: true, ts: yesterday }] }, page);
+  const again = await bg.send({ type: 'log', entries: [{ action: 'deferred', item: item(95), localLater: true }] }, page);
+  assert.equal((await bg.send({ type: 'undo', id: again.ids[0] }, page)).ok, true);
+  const later = (await bg.send({ type: 'later.list' })).items;
+  assert.deepEqual(later.map((i) => i.key), ['reddit:t3_95'], "yesterday's Later is still on the list");
+  assert.equal(later[0].addedTs, yesterday, 'as it was before');
+  const { sorted } = await bg.send({ type: 'filterSorted', keys: ['reddit:t3_95'] }, page);
+  assert.deepEqual(sorted, ['reddit:t3_95'], 'and still sorted');
+
+  // A Next on an item already sorted: Undo keeps the earlier mark too.
+  const n = await bg.send({ type: 'log', entries: [{ action: 'skipped', item: item(95) }] }, page);
+  await bg.send({ type: 'undo', id: n.ids[0] }, page);
+  assert.deepEqual((await bg.send({ type: 'filterSorted', keys: ['reddit:t3_95'] }, page)).sorted, ['reddit:t3_95']);
+  bg.stop();
+});

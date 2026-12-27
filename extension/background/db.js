@@ -118,12 +118,20 @@
         if (entry.note) ev.note = F.cut(String(entry.note), 200);
         ev.id = await req(t.objectStore('events').add(ev));
         stored.push(ev);
+        // What this press replaces (an earlier sorted mark, an earlier Later-list entry) is kept beside it,
+        // so that Undo can put it back instead of losing an earlier press that still stands.
+        const replaced = {};
         if (DISPOSITIONS.has(entry.action)) {
+          const prev = await req(t.objectStore('sorted').get(item.key));
+          if (prev) replaced.sorted = prev;
           t.objectStore('sorted').put({ key: item.key, action: entry.action, ts });
         }
         if (entry.action === 'deferred' && entry.localLater) {
+          const prev = await req(t.objectStore('later').get(item.key));
+          if (prev) replaced.later = prev;
           t.objectStore('later').put({ ...item, addedTs: ts, done: false, surface: ev.surface });
         }
+        if (replaced.sorted || replaced.later) t.objectStore('kv').put(replaced, `replaced:${ev.id}`);
         const ck = `count:${F.localDate(ts)}:${entry.action}`;
         counts[ck] = (counts[ck] || 0) + 1;
       }
@@ -139,7 +147,8 @@
   /**
    * Take back one Next / Later / Queue (by its event id). The original entry stays in the log; an `undone`
    * entry is added after it, the item stops counting as sorted (unless it was sorted again since), its copy
-   * on the extension's Later list goes, and today's count for that action drops by one.
+   * on the extension's Later list goes, and today's count for that action drops by one. If that press had
+   * replaced an earlier one (a second Later on the same item), the earlier mark and Later entry come back.
    * Returns the `undone` event, or null if there is nothing to undo (unknown id, not an action, done twice).
    */
   async function undo(id, { surface = '', pageUrl = '' } = {}) {
@@ -151,11 +160,24 @@
       if (await req(kv.get(mark))) return null;
       kv.put(true, mark);
 
-      const sorted = await req(t.objectStore('sorted').get(ev.key));
-      if (sorted && sorted.action === ev.action && sorted.ts === ev.ts) t.objectStore('sorted').delete(ev.key);
+      const replaced = (await req(kv.get(`replaced:${ev.id}`))) || {};
+      const sortedStore = t.objectStore('sorted');
+      const sorted = await req(sortedStore.get(ev.key));
+      let stillSorted = !!sorted;
+      if (sorted && sorted.action === ev.action && sorted.ts === ev.ts) {
+        if (replaced.sorted) sortedStore.put(replaced.sorted);
+        else {
+          sortedStore.delete(ev.key);
+          stillSorted = false;
+        }
+      }
       if (ev.action === 'deferred') {
-        const later = await req(t.objectStore('later').get(ev.key));
-        if (later && later.addedTs === ev.ts) t.objectStore('later').delete(ev.key);
+        const laterStore = t.objectStore('later');
+        const later = await req(laterStore.get(ev.key));
+        if (later && later.addedTs === ev.ts) {
+          if (replaced.later) laterStore.put(replaced.later);
+          else laterStore.delete(ev.key);
+        }
       }
       const ck = `count:${F.dayOf(ev)}:${ev.action}`;
       kv.put(Math.max(0, ((await req(kv.get(ck))) || 0) - 1), ck);
@@ -174,7 +196,7 @@
       out.id = await req(t.objectStore('events').add(out));
       const uk = `count:${out.day}:undone`;
       kv.put(((await req(kv.get(uk))) || 0) + 1, uk);
-      return out;
+      return { ...out, stillSorted }; // stillSorted: not stored, for the caller only
     });
   }
 

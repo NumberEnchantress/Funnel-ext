@@ -277,3 +277,38 @@ test('Shorts: leaving the Shorts player ends what Undo can take back', async () 
   await shortReady(window, 'C');
   assert.equal(undoButton(document).disabled, true);
 });
+
+test('Shorts: Undo straight after Next, before the next Short has loaded its title, still goes back', async () => {
+  const { window, document, presses } = shortsPlayer();
+  await shortReady(window, 'A');
+  await act(window, 'next');
+  await until(() => onShort(window, 'B'), 'on B');
+  await act(window, 'undo');
+  assert.equal(presses.up, 1, 'went back with Previous');
+  await shortReady(window, 'A');
+  assert.equal(toastText(document), 'Undid Next.');
+});
+
+test('An Undo in another tab lets the item come back in this one', async () => {
+  const { window, document, browser } = redditPage();
+  await until(() => current(document).length === 1, 'a current post');
+  const arts = [...document.querySelectorAll('shreddit-feed > article')];
+  const second = keyOf(window, arts[1]);
+  browser.fireStorage({ sortedPing: { newValue: { keys: [second], ts: Date.now() } } }); // sorted in another tab...
+  browser.fireStorage({ unsortedPing: { newValue: { keys: [second], ts: Date.now() } } }); // ...and undone there
+  await act(window, 'next');
+  await until(() => current(document).length === 1 && !arts[0].hasAttribute('otaat-current'), 'moved on');
+  assert.ok(arts[1].hasAttribute('otaat-current'), 'the post undone elsewhere is shown, not skipped');
+});
+
+test('Undo of an unconfirmed Watch later does not claim the video is still there', async () => {
+  const { window, document } = youtubeHome();
+  await until(() => current(document).length === 1, 'a current video');
+  const items = [...document.querySelectorAll('ytd-rich-item-renderer')];
+  await act(window, 'later');
+  await until(() => items[1].hasAttribute('otaat-current'), 'advanced');
+  await sleep(5600); // the Watch Later check gives up (never confirmed in jsdom)
+  await act(window, 'undo');
+  assert.ok(items[0].hasAttribute('otaat-current'), 'the video is back');
+  assert.equal(toastText(document), 'Undid Later.');
+});

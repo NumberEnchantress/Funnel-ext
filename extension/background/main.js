@@ -235,6 +235,8 @@
         const out = status.output || (await chooseOutput(s));
         scheduleSync(out === 'downloads' ? DELAY.downloads : DELAY.native);
       }
+      // Tell other tabs, so an item no longer sorted can come back in their feeds too.
+      if (ev && !ev.stillSorted) browser.storage.local.set({ unsortedPing: { keys: [ev.key], ts: Date.now() } }).catch(() => {});
       return { ok: !!ev, counts: await DB.countsFor(F.localDate(Date.now())) };
     },
     async filterSorted({ keys }) {

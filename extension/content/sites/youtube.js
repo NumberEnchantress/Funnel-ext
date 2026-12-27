@@ -539,6 +539,12 @@
       return pressUntilMoved(pressShortsNext, "YouTube didn't move to the next Short; scroll to continue.");
     },
 
+    /** The Short on screen, from the address (known before its title loads). */
+    nativeKey() {
+      const m = location.pathname.match(/^\/shorts\/([\w-]+)/);
+      return m ? `youtube:${m[1]}` : '';
+    },
+
     /** Undo after Next: back to the Short before this one, with the player's own Previous button. */
     nativePrev() {
       return pressUntilMoved(() => pressShortsNav(false), "YouTube didn't go back; scroll up to see it again.");
