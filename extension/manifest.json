@@ -50,6 +50,7 @@
         "*://m.youtube.com/*",
         "*://www.reddit.com/*",
         "*://reddit.com/*",
+        "*://old.reddit.com/*",
         "*://x.com/*",
         "*://twitter.com/*",
         "*://mobile.x.com/*"

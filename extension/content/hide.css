@@ -342,6 +342,20 @@ html[otaat-hide-ads][otaat-site="reddit"] :is(
   display: none !important;
 }
 
+/* old.reddit.com: the listing's own "next ›" goes (more posts are added to this page instead), and so does
+   the "trending" box above the listing. */
+html[otaat-q][otaat-site="reddit"] #siteTable > .nav-buttons,
+html[otaat-q][otaat-site="reddit"] :is(#siteTable_organic, .trending-subreddits) {
+  display: none !important;
+}
+/* Its sidebar boxes that list posts ("recently viewed links" and the like). */
+html[otaat-hide-reddit-sidebar] .side .sidecontentbox:has(a[href*="/comments/"]) {
+  display: none !important;
+}
+html[otaat-hide-ads][otaat-site="reddit"] :is(#siteTable > .thing.promoted, #siteTable > .thing.promotedlink, #ad_main, .side .ad-container, .side .sponsorshipbox) {
+  display: none !important;
+}
+
 /* ===================================================================== X / Twitter */
 
 /* Timeline posts other than the current one: invisible but still laid out (the list is virtualized). */

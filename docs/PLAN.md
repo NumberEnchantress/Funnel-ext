@@ -19,7 +19,7 @@ Reddit into a one-item-at-a-time queue you sort with **Next / Later / Queue**, a
 | G7 | Everything else behaves normally | Native site elements stay in place (we hide siblings, never re-render content), so likes, menus, hover previews and links keep working |
 | G8 | Clean, simple, fast | No build step, no dependencies at runtime, no remote code, CSS-first hiding, feed rescans only for changes inside the feed (throttled) |
 
-Non-goals: `old.reddit.com`, cloud sync, undo of YouTube queue adds. (Phones — Firefox for Android
+Non-goals: cloud sync, undo of YouTube queue adds. (Phones — Firefox for Android
 and `m.youtube.com` — were added later; see §3.6.)
 
 ---
@@ -219,5 +219,5 @@ page URL, thumbnail, extras (duration, subreddit…).
 
 ## 6. Roadmap after v1
 
-old.reddit.com · Reddit native "Save" on Later · per-day summary file ·
+Reddit native "Save" on Later · per-day summary file ·
 optional thread grouping on X.

@@ -54,7 +54,7 @@ These are the defaults. Each one can be switched on or off in Settings.
 | Site | One at a time | Left as normal (but still logged) | Hidden |
 |---|---|---|---|
 | YouTube | Home, Subscriptions (grid view), Shorts player | Channel pages, search, playlists, watch page | Recommended videos next to and under the video, end-of-video suggestion wall, fullscreen "more videos", autoplay of the next recommendation, Shorts / "For you" shelves inside search results, ads |
-| Reddit | Home, Popular, All, subreddits, custom feeds | User profiles, search, post pages | "More posts" under the comments, related posts beside a post, sidebar post lists and popular communities, community highlights above feeds, ads |
+| Reddit | Home, Popular, All, subreddits, custom feeds (also on `old.reddit.com`) | User profiles, search, post pages | "More posts" under the comments, related posts beside a post, sidebar post lists and popular communities, community highlights above feeds, ads |
 | X | Home (For you and Following), Lists | Profiles, search, Explore, post pages | Trending / who-to-follow sidebar (the search box stays), "Who to follow" blocks inside profiles, "Discover more" under replies, promoted posts |
 
 Profile feeds are left alone, as asked. Recommended, "for you" and default feeds are shown one at a time.
@@ -161,7 +161,9 @@ Reddit. The extension needs that access to work.
   few seconds, in case it is just slow to load. Then the page shows normally, the bar says
   **Couldn't find this feed — showing the page normally**, and items on screen are still logged.
 - YouTube's Subscriptions *list* view isn't shown one at a time; the default grid view is.
-- Not supported: `old.reddit.com`.
+- On `old.reddit.com`, when you reach the end of a page the next page is added to this one, so the
+  feed carries on without leaving the page (its own "next ›" link is hidden). A post sorted on either
+  design counts as sorted on both. Old Reddit now asks you to sign in before it shows any page.
 
 ---
 

@@ -42,6 +42,8 @@ test('Reddit: which pages are feeds', () => {
   assert.equal(s('https://www.reddit.com/user/spez/').name, 'user');
   assert.equal(s('https://www.reddit.com/user/spez/m/news/').name, 'customFeed');
   assert.equal(s('https://www.reddit.com/user/spez/saved/').kind, 'other');
+  assert.equal(s('https://www.reddit.com/user/spez/comments/').kind, 'other', 'comment history, not a post');
+  assert.equal(s('https://www.reddit.com/r/AskHistorians/comments/').kind, 'other');
   assert.equal(s('https://www.reddit.com/search/?q=cats').kind, 'other');
 });
 
