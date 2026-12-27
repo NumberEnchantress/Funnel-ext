@@ -821,6 +821,7 @@
         el,
         action: entry.action,
         native,
+        surfaceName: state.surface.name,
         keptBy, // where the site itself now holds it (Watch later, X bookmarks, the play queue): Undo leaves that alone
       };
       if (record.id && gen === state.gen) {
@@ -859,10 +860,12 @@
     }
   }
 
-  /** The press Undo would take back, if it was made on this page. */
+  /** The press Undo would take back, if it was made on this page (in the Shorts player: on any Short since). */
   function undoable() {
     const last = state.undo[state.undo.length - 1];
-    return last && last.gen === state.gen ? last : null;
+    if (!last) return null;
+    if (last.gen === state.gen) return last;
+    return last.native && state.quantize && state.surface.mode === 'native' && last.surfaceName === state.surface.name ? last : null;
   }
 
   /**
@@ -898,8 +901,15 @@
       if (last.keptBy) message += ` It is still in ${last.keptBy}.`;
 
       if (last.native) {
-        // Shorts: still on the same one (only Queue without "moves on" stays put), so it is simply unsorted.
-        if (state.nativeInfo && state.nativeInfo.key === key) state.nativeSorted = false;
+        const here = state.nativeInfo && state.nativeInfo.key;
+        if (here === key) {
+          // Still on that Short (Queue without "moves on" stays put), so it is simply unsorted.
+          state.nativeSorted = false;
+        } else if (here && last.after === here && adapter.nativePrev && adapter.nativePrev()) {
+          // On the Short that came right after it: the player's own Previous goes back to it.
+        } else {
+          message += ' Go back to it to see it again.';
+        }
       } else if (!state.currentInfo || state.currentInfo.key !== key) {
         const back = state.list.find((x) => x.info.key === key && x.el.isConnected && eligible(x));
         if (back) {
@@ -1041,6 +1051,9 @@
     if (state.quantize && state.surface.mode === 'native') {
       state.nativeInfo = info;
       state.nativeSorted = false;
+      // Shorts: remember which Short came right after a Next, so Undo knows whether "previous" leads back to it.
+      const top = state.undo[state.undo.length - 1];
+      if (top && top.native && !top.after && top.gen !== gen && top.info.key !== info.key) top.after = info.key;
       updateBar();
       if (O.settings.skipSorted) {
         const res = await O.send('filterSorted', { keys: [info.key] });
@@ -1060,6 +1073,7 @@
   }
 
   function setup({ navigating = false } = {}) {
+    const before = state.surface;
     // Leaving a one-at-a-time feed for another page: keep it hidden until the site has swapped it out.
     const otherPage = navigating && pageOf(location.href) !== pageOf(state.url);
     if (otherPage && state.quantize && state.surface.mode !== 'native' && !state.feedMissing) retire();
@@ -1082,7 +1096,6 @@
     state.emptyBatches = 0;
     state.pageSeen = new Set();
     state.keepKey = null;
-    state.undo = []; // Undo works on the page the presses were made on
     state.nativeSorted = false;
     state.feedMissing = false;
     state.setupAt = Date.now();
@@ -1091,6 +1104,9 @@
 
     const s = O.settings;
     state.surface = adapter.surface(location);
+    // Undo works on the page the presses were made on; in the Shorts player, on the Shorts passed since.
+    const stillNative = navigating && before && before.mode === 'native' && state.surface.mode === 'native' && before.name === state.surface.name;
+    state.undo = stillNative ? state.undo.filter((r) => r.native) : [];
     const enabled = state.surface.kind === 'feed' && !!(s.surfaces[SITE] && s.surfaces[SITE][state.surface.name]);
     state.quantize = enabled && !s.paused[SITE];
     applyFlags();

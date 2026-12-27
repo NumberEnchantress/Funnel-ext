@@ -326,9 +326,11 @@
   const NEXT_TRIES = 3;
   const NEXT_RECHECK_MS = 1500;
   let nextChain = 0; // a newer Next press replaces an older one's follow-up
-  function pressShortsNext() {
+  /** Press the Shorts player's own Next (down) or Previous (up) button. */
+  function pressShortsNav(down) {
+    const box = down ? '#navigation-button-down' : '#navigation-button-up';
     // In priority order (a comma list would return the outer wrapper first, which ignores clicks).
-    for (const sel of ['#navigation-button-down button', '#navigation-button-down [role="button"]']) {
+    for (const sel of [`${box} button`, `${box} [role="button"]`]) {
       const btn = document.querySelector(sel);
       if (btn && !btn.disabled) {
         btn.click();
@@ -337,12 +339,36 @@
     }
     // m.youtube.com: the carousel's (visually hidden) accessibility buttons — Previous, then Next.
     const a11y = document.querySelectorAll('shorts-carousel [class*="A11yNav"] button, shorts-carousel .hidden-a11y-nav button');
-    const next = a11y.length >= 2 ? a11y[a11y.length - 1] : null;
-    if (next && !next.disabled) {
-      next.click();
+    const btn = a11y.length >= 2 ? a11y[down ? a11y.length - 1 : 0] : null;
+    if (btn && !btn.disabled) {
+      btn.click();
       return true;
     }
     return false;
+  }
+  const pressShortsNext = () => pressShortsNav(true);
+
+  /**
+   * Press, and if the address hasn't changed after NEXT_RECHECK_MS, press again (NEXT_TRIES presses in all),
+   * then say so. YouTube can ignore a press while the Short is still setting up; the wait is long enough that
+   * a slow but working press is never doubled.
+   */
+  function pressUntilMoved(press, failMessage) {
+    const from = location.href;
+    if (!press()) return false;
+    const chain = ++nextChain;
+    let presses = 1;
+    const check = () => {
+      if (chain !== nextChain || location.href !== from) return;
+      if (presses >= NEXT_TRIES || !press()) {
+        O.ui.toast(failMessage, 'warn');
+        return;
+      }
+      presses++;
+      setTimeout(check, NEXT_RECHECK_MS);
+    };
+    setTimeout(check, NEXT_RECHECK_MS);
+    return true;
   }
 
   O.adapters.youtube = {
@@ -508,27 +534,14 @@
       };
     },
 
-    /**
-     * Press the Shorts player's own Next button. YouTube can ignore a press while the Short is still
-     * setting up, so if the address hasn't changed after NEXT_RECHECK_MS, press again (NEXT_TRIES presses
-     * in all), then say so. The wait is long enough that a slow but working press is never doubled.
-     */
+    /** Press the Shorts player's own Next button (again if YouTube ignores it, see pressUntilMoved). */
     nativeNext() {
-      const from = location.href;
-      if (!pressShortsNext()) return false;
-      const chain = ++nextChain;
-      let presses = 1;
-      const check = () => {
-        if (chain !== nextChain || location.href !== from) return;
-        if (presses >= NEXT_TRIES || !pressShortsNext()) {
-          O.ui.toast("YouTube didn't move to the next Short; scroll to continue.", 'warn');
-          return;
-        }
-        presses++;
-        setTimeout(check, NEXT_RECHECK_MS);
-      };
-      setTimeout(check, NEXT_RECHECK_MS);
-      return true;
+      return pressUntilMoved(pressShortsNext, "YouTube didn't move to the next Short; scroll to continue.");
+    },
+
+    /** Undo after Next: back to the Short before this one, with the player's own Previous button. */
+    nativePrev() {
+      return pressUntilMoved(() => pressShortsNav(false), "YouTube didn't go back; scroll up to see it again.");
     },
 
     onPage(surf, settings) {

@@ -22,7 +22,7 @@ Open YouTube, X or Reddit. On a feed, you see a single item and a bar at the bot
 | **Next →** | Shows the next item | `skipped.md` |
 | **Later** | Saves the item for later, then shows the next one. On YouTube it goes into your **Watch later** playlist. On X and Reddit it goes on the extension's **Later list**. | `deferred.md` |
 | **Queue** (YouTube only) | Adds the video to YouTube's play queue (the mini-player), then shows the next one | `queued.md` |
-| **↶ Undo** | Takes back your last Next, Later or Queue on this page and shows that item again. Press it again to go further back. What YouTube or X now holds (Watch later, a bookmark, the play queue) stays there, and Undo tells you so. The first entry stays in its file; a second entry records the undo. On a phone it is in the ⋯ menu. | `undone.md` |
+| **↶ Undo** | Takes back your last Next, Later or Queue on this page and shows that item again. Press it again to go further back. In the Shorts player it goes back to the Short you skipped (unless you have scrolled on since; then it tells you). What YouTube or X now holds (Watch later, a bookmark, the play queue) stays there, and Undo tells you so. The first entry stays in its file; a second entry records the undo. On a phone it is in the ⋯ menu. | `undone.md` |
 | **Logs** | Opens the log viewer | |
 | **Watch later** / **Later list** | Opens your Later queue | |
 

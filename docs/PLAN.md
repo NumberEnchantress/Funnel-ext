@@ -159,7 +159,7 @@ page URL, thumbnail, extras (duration, subreddit…).
 ### 3.5 UI
 
 - **Control bar** (bottom centre, Shadow DOM so site CSS can't break it):
-  `Next →` `Later` `Queue` (YouTube) `↶ Undo` (the page's presses, newest first; greyed out when none) · progress · `Logs` `Later list` / `Watch later`.
+  `Next →` `Later` `Queue` (YouTube) `↶ Undo` (the page's presses, newest first; in the Shorts player, the presses since you came in, going back with the player's own Previous; greyed out when none) · progress · `Logs` `Later list` / `Watch later`.
   Keyboard: `Alt+Shift+N`, `Alt+Shift+L`, `Alt+Shift+Q` (changeable in Firefox's
   *Manage Extension Shortcuts*).
 - **Toolbar popup:** today's counts, pause per site, links to logs / later / folder / settings.
