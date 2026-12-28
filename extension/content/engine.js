@@ -42,6 +42,8 @@
     busy: false,
     counts: null,
     undo: [], // this page's Next / Later / Queue presses, newest last: { id, gen, info, el, action, native, keptBy }
+    trail: [], // keys shown on this page, oldest first (each once): what Back steps through
+    backKey: null, // while looking back: the earlier item on show (Next steps forward again)
   };
   const UNDO_MAX = 50;
   const BUTTON_NAMES = { skipped: 'Next', deferred: 'Later', queued: 'Queue' };
@@ -257,7 +259,7 @@
   }
 
   // The current item stays while it is unsorted, or when it was queued with "Queue moves on" turned off.
-  const stillWanted = (key) => !state.sorted.has(key) || key === state.keepKey;
+  const stillWanted = (key) => !state.sorted.has(key) || key === state.keepKey || key === state.backKey;
 
   function ensureCurrent() {
     if (state.busy) return;
@@ -276,6 +278,7 @@
         setCurrent(same, false);
         return;
       }
+      state.backKey = null; // the earlier item looked back at has left the page: carry on from where you were
     }
     const next = pickNext();
     if (next) setCurrent(next, true);
@@ -288,8 +291,14 @@
     state.current = x.el;
     state.currentInfo = x.info;
     keepMarks();
-    if (isNew && x.info.key !== state.lastShownKey) state.shownCount++;
-    state.lastShownKey = x.info.key;
+    const key = x.info.key;
+    if (isNew && key !== state.lastShownKey && !state.trail.includes(key)) state.shownCount++;
+    state.lastShownKey = key;
+    if (!state.backKey) {
+      const at = state.trail.indexOf(key);
+      if (at >= 0) state.trail.splice(at, 1);
+      state.trail.push(key);
+    }
     fitStage();
     keepInView(x.el, reveal(x.el));
     logSeen(x.info, state.surface.name);
@@ -760,6 +769,8 @@
     if (name === 'logs') return O.send('openPage', { page: 'logs' });
     if (name === 'later-list') return O.send('openPage', { page: 'later' });
     if (name === 'undo') return undo();
+    if (name === 'back') return back();
+    if (name === 'next' && state.backKey) return forward();
     if (!['next', 'later', 'queue'].includes(name)) return;
     if (!state.quantize) {
       O.ui.toast('One Thing At A Time: this page is not a feed it manages.', 'warn');
@@ -842,6 +853,7 @@
       }
       state.sorted.add(info.key);
       if (el) el.setAttribute('otaat-sorted', '');
+      if (state.backKey === info.key) state.backKey = null; // sorted again: back to where you were
       if (gen !== state.gen) return;
       const advance = name !== 'queue' || O.settings.queueAdvances;
       // Queue with "moves on" turned off: the item stays until Next or Later.
@@ -866,6 +878,61 @@
   }
 
   /** The press Undo would take back, if it was made on this page (in the Shorts player: on any Short since). */
+  // ---------------------------------------------------------------- Back
+
+  /** The earlier items Back can step to from here: shown on this page, still on it, newest first. */
+  function backTargets() {
+    const from = state.backKey || (state.currentInfo && state.currentInfo.key);
+    const end = from ? state.trail.indexOf(from) : state.trail.length;
+    const out = [];
+    for (let i = (end < 0 ? state.trail.length : end) - 1; i >= 0; i--) {
+      const x = state.list.find((y) => y.info.key === state.trail[i] && y.el.isConnected);
+      if (x) out.push(x);
+    }
+    return out;
+  }
+
+  function canGoBack() {
+    if (!state.quantize || state.busy) return false;
+    if (state.surface.mode === 'native') return !!adapter.nativePrev;
+    return backTargets().length > 0;
+  }
+
+  /**
+   * Back: look at the item before this one again. Nothing is logged or taken back (that is Undo);
+   * Next then steps forward again, to the item you were on, with the page scrolled back to it.
+   */
+  function back() {
+    if (!state.quantize || state.busy) return;
+    if (state.surface.mode === 'native') {
+      if (!adapter.nativePrev || !adapter.nativePrev()) O.ui.toast('Could not find the previous button; scroll up to go back.', 'warn');
+      return;
+    }
+    const target = backTargets()[0];
+    if (!target) {
+      O.ui.toast('Nothing earlier on this page to go back to.', 'warn');
+      return;
+    }
+    state.backKey = target.info.key;
+    setCurrent(target, false);
+  }
+
+  /** Next while looking back: one step forward again, and at the end, back to where you were. */
+  function forward() {
+    const at = state.trail.indexOf(state.backKey);
+    for (let i = at + 1; i < state.trail.length - 1; i++) {
+      const x = state.list.find((y) => y.info.key === state.trail[i] && y.el.isConnected);
+      if (x) {
+        state.backKey = x.info.key;
+        setCurrent(x, false);
+        return;
+      }
+    }
+    state.backKey = null;
+    clearCurrent();
+    ensureCurrent();
+  }
+
   function undoable() {
     const last = state.undo[state.undo.length - 1];
     if (!last) return null;
@@ -885,6 +952,14 @@
     if (!last) {
       O.ui.toast('Nothing to undo on this page.', 'warn');
       return;
+    }
+    if (state.backKey) {
+      // Looking back: return to where you were first, so Undo steps back from there as usual.
+      state.backKey = null;
+      const lastKey = state.trail[state.trail.length - 1];
+      const here = state.list.find((x) => x.info.key === lastKey && x.el.isConnected && stillWanted(x.info.key));
+      clearCurrent();
+      if (here) setCurrent(here, false);
     }
     state.busy = true;
     updateBar();
@@ -925,9 +1000,14 @@
         }
       } else if (!state.currentInfo || state.currentInfo.key !== key) {
         const back = state.list.find((x) => x.info.key === key && x.el.isConnected && eligible(x));
+        state.backKey = null;
         if (back) {
           // Step back: the item that had replaced it gets its number again when it comes round.
-          if (state.currentInfo) state.shownCount = Math.max(0, state.shownCount - 1);
+          if (state.currentInfo) {
+            state.shownCount = Math.max(0, state.shownCount - 1);
+            const at = state.trail.indexOf(state.currentInfo.key);
+            if (at >= 0 && at === state.trail.length - 1) state.trail.splice(at, 1);
+          }
           setCurrent(back, false);
         } else {
           message += ' The site has taken it off the page; it will come up again in this feed.';
@@ -954,6 +1034,7 @@
     let status;
     let notable = true; // worth showing even on a phone, where the bar keeps only its buttons
     if (state.busy) status = 'Saving…';
+    else if (info && !native && state.backKey) status = 'Looking back';
     else if (info && native && state.nativeSorted) status = 'Already sorted before';
     else if (info) {
       status = native ? 'This one' : `#${state.shownCount}`;
@@ -975,6 +1056,7 @@
       laterEnabled: ready,
       showQueue: !!adapter.hasQueue,
       queueEnabled: ready && !!adapter.canQueue && adapter.canQueue(info),
+      backEnabled: canGoBack(),
       undoEnabled: !state.busy && !!undoable(),
       undoTitle: undoable() ? `Undo: take back the last ${BUTTON_NAMES[undoable().action]} (Alt+Shift+U)` : 'Nothing to undo on this page yet',
       countText: sortedToday === null ? '' : `${sortedToday} sorted today`,
@@ -1101,6 +1183,8 @@
     state.nativeInfo = null;
     state.shownCount = 0;
     state.lastShownKey = null;
+    state.trail = [];
+    state.backKey = null;
     state.loading = false;
     state.ended = false;
     state.emptyBatches = 0;

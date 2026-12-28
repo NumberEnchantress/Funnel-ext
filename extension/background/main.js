@@ -339,7 +339,7 @@
   // Not available on Firefox for Android (no keyboard shortcuts there).
   if (browser.commands && browser.commands.onCommand) {
     browser.commands.onCommand.addListener(async (name) => {
-      const action = { 'otaat-next': 'next', 'otaat-later': 'later', 'otaat-queue': 'queue', 'otaat-undo': 'undo' }[name];
+      const action = { 'otaat-next': 'next', 'otaat-later': 'later', 'otaat-queue': 'queue', 'otaat-undo': 'undo', 'otaat-back': 'back' }[name];
       if (!action) return;
       const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
       if (tab) browser.tabs.sendMessage(tab.id, { type: 'command', name: action }).catch(() => {});

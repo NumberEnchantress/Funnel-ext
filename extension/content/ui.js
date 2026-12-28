@@ -43,7 +43,8 @@
       box-shadow: 0 6px 24px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.08);
     }
     .brand { font-weight: 700; letter-spacing: .02em; color: #a1a1aa; margin-right: 2px; white-space: nowrap; }
-    .status { color: #d4d4d8; min-width: 0; white-space: nowrap; margin-right: 4px; }
+    /* A steady width for the usual statuses (#12, Saving…, Looking back), so the buttons don't shift as it changes. */
+    .status { color: #d4d4d8; min-width: 7.5em; text-align: right; white-space: nowrap; margin-right: 4px; }
     .links { display: contents; }
     button, a.btn {
       all: unset; cursor: pointer; box-sizing: border-box; white-space: nowrap;
@@ -168,6 +169,8 @@
       bar: h('div', { class: 'bar', role: 'toolbar', 'aria-label': 'One Thing At A Time' }),
       brand: h('span', { class: 'brand', title: 'One Thing At A Time' }, '1 at a time'),
       status: h('span', { class: 'status', 'aria-live': 'polite' }),
+      // Always there, first, in the same place (greyed out when there is nothing to go back to).
+      back: h('button', { class: 'act back', 'data-act': 'back', disabled: true, title: 'Back: look at the previous item again; Next returns (Alt+Shift+B)', 'aria-label': 'Back' }, '← Back'),
       next: h('button', { class: 'act primary', 'data-act': 'next', title: 'Next: log as skipped and show the next item (Alt+Shift+N)' }, 'Next →'),
       later: h('button', { class: 'act', 'data-act': 'later', title: 'Later: save for later and show the next item (Alt+Shift+L)' }, 'Later'),
       queue: h('button', { class: 'act queue', 'data-act': 'queue', title: "Queue: add to YouTube's play queue (Alt+Shift+Q)", hidden: true }, 'Queue'),
@@ -186,7 +189,7 @@
     };
     els.links.append(inline.logs, inline.laterLink, inline.laterList);
     els.menu.append(els.menuHead, els.menuUndo, menuLinks.logs, menuLinks.laterLink, menuLinks.laterList);
-    els.bar.append(els.brand, els.status, els.next, els.later, els.queue, els.undo, els.sep, els.count, els.links, els.more);
+    els.bar.append(els.brand, els.status, els.back, els.next, els.later, els.queue, els.undo, els.sep, els.count, els.links, els.more);
     els.wrap.append(els.bar, els.menu, els.toast);
     root.append(style, els.wrap);
 
@@ -420,6 +423,7 @@
       els.wrap.className = `wrap ${state.position === 'top' ? 'top' : 'bottom'}`;
       els.status.textContent = state.status || '';
       els.bar.classList.toggle('notable', !!state.statusNotable);
+      els.back.disabled = !state.backEnabled;
       els.next.disabled = !state.nextEnabled;
       els.later.disabled = !state.laterEnabled;
       els.queue.hidden = !state.showQueue;

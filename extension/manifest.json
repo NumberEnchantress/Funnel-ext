@@ -93,6 +93,10 @@
     "otaat-undo": {
       "suggested_key": { "default": "Alt+Shift+U" },
       "description": "Undo: take back the last Next, Later or Queue on this page"
+    },
+    "otaat-back": {
+      "suggested_key": { "default": "Alt+Shift+B" },
+      "description": "Back: look at the previous item again (Next returns)"
     }
   }
 }

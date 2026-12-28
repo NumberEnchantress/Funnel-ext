@@ -19,6 +19,7 @@ Open YouTube, X or Reddit. On a feed, you see a single item and a bar at the bot
 
 | Button | What it does | Log file |
 |---|---|---|
+| **← Back** | Shows the item before this one again, so you can look at it once more. It logs nothing and takes nothing back. Press it again to go further back, and press Next to come forward again, ending where you were. Later or Queue on an item you went back to works as usual. In the Shorts player it goes to the previous Short. It is always in the same place, and it is greyed out when there is nothing before. | (none) |
 | **Next →** | Shows the next item | `skipped.md` |
 | **Later** | Saves the item for later, then shows the next one. On YouTube it goes into your **Watch later** playlist. On X and Reddit it goes on the extension's **Later list**. | `deferred.md` |
 | **Queue** (YouTube only) | Adds the video to YouTube's play queue (the mini-player), then shows the next one | `queued.md` |
@@ -32,7 +33,7 @@ To keep `seen.md` readable, an item you already saw within the last 24 hours isn
 can change that window in Settings → Logging; set it to 0 to log every sighting. A page that loads
 in a background tab is logged when you switch to it, not before.
 
-**Keyboard shortcuts:** `Alt+Shift+N` (Next), `Alt+Shift+L` (Later), `Alt+Shift+Q` (Queue), `Alt+Shift+U` (Undo). To change
+**Keyboard shortcuts:** `Alt+Shift+N` (Next), `Alt+Shift+L` (Later), `Alt+Shift+Q` (Queue), `Alt+Shift+U` (Undo), `Alt+Shift+B` (Back). To change
 them, go to `about:addons` → ⚙ → *Manage Extension Shortcuts*.
 
 **Toolbar button:** shows today's counts and what the extension is doing on the current tab. From

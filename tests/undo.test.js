@@ -312,3 +312,17 @@ test('Undo of an unconfirmed Watch later does not claim the video is still there
   assert.ok(items[0].hasAttribute('otaat-current'), 'the video is back');
   assert.equal(toastText(document), 'Undid Later.');
 });
+
+test('Shorts: Back presses the player\'s Previous and logs nothing', async () => {
+  const { window, document, browser, presses } = shortsPlayer();
+  await shortReady(window, 'A');
+  await act(window, 'next');
+  await shortReady(window, 'B');
+  const before = browser.logged.filter((e) => e.action !== 'seen').length;
+  assert.equal(bar(document).querySelector('.bar > [data-act="back"]').disabled, false);
+  await act(window, 'back');
+  await shortReady(window, 'A');
+  assert.equal(presses.up, 1);
+  assert.equal(browser.logged.filter((e) => e.action !== 'seen').length, before);
+  assert.equal(browser.undos.length, 0, 'not an Undo');
+});
